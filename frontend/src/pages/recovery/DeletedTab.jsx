@@ -150,27 +150,27 @@ export default function DeletedTab({ caseId, summary, reloadSummary, setSuccess,
       {counts.total > 0 && data && (
         <>
           <div className="toolbar">
-            <input type="search" placeholder="Search URL, path, host, title…" value={f.q} onChange={set('q')} />
-            <select value={f.kind} onChange={set('kind')}>
+            <input type="search" placeholder="Search URL, path, host, title…" aria-label="Search URL, path, host, title…" value={f.q} onChange={set('q')} />
+            <select aria-label="All types" value={f.kind} onChange={set('kind')}>
               <option value="">All types</option>
               {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
-            <select value={f.confidence} onChange={set('confidence')}>
+            <select aria-label="Any confidence" value={f.confidence} onChange={set('confidence')}>
               <option value="">Any confidence</option>
               <option value="high">High</option>
               <option value="medium">Medium</option>
               <option value="low">Low</option>
             </select>
-            <select value={f.status} onChange={set('status')}>
+            <select aria-label="Any status" value={f.status} onChange={set('status')}>
               <option value="">Any status</option>
               {Object.entries(STATUS_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
-            <select value={f.source} onChange={set('source')}>
+            <select aria-label="Found anywhere" value={f.source} onChange={set('source')}>
               <option value="">Found anywhere</option>
               {Object.entries(SOURCE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
             {data.evidence_options?.length > 1 && (
-              <select value={f.evidence} onChange={set('evidence')}>
+              <select aria-label="All files" value={f.evidence} onChange={set('evidence')}>
                 <option value="">All files</option>
                 {data.evidence_options.map((e) => <option key={e.id} value={e.id}>{e.original_filename}</option>)}
               </select>
@@ -183,7 +183,8 @@ export default function DeletedTab({ caseId, summary, reloadSummary, setSuccess,
             <div className="empty-state"><h3>No matching records</h3><p>Try clearing your filters.</p></div>
           ) : (
             <>
-              <table className="table">
+              <div className="table-wrap" role="region" aria-label="Recovered records" tabIndex={0}>
+<table className="table">
                 <thead>
                   <tr>
                     <th>Time</th><th>Type</th><th>Recovered item</th><th>Status</th><th>Confidence</th><th>Found in</th><th>File</th>
@@ -215,6 +216,7 @@ export default function DeletedTab({ caseId, summary, reloadSummary, setSuccess,
                   ))}
                 </tbody>
               </table>
+</div>
               {pager}
             </>
           )}

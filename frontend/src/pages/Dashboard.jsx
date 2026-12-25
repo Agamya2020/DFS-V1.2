@@ -73,12 +73,19 @@ export default function Dashboard() {
           <div className="usage-bar">
             <div className="usage-label">
               <span>Cases used</span>
-              <span>
-                {case_usage.used} {case_usage.unlimited ? '' : `/ ${case_usage.limit}`}
+              <span className="usage-figure">
+                {case_usage.used} {case_usage.unlimited ? '· Unlimited' : `/ ${case_usage.limit}`}
               </span>
             </div>
             {!case_usage.unlimited && (
-              <div className="usage-track">
+              <div
+                className="usage-track"
+                role="progressbar"
+                aria-label="Cases used"
+                aria-valuemin={0}
+                aria-valuemax={case_usage.limit}
+                aria-valuenow={case_usage.used}
+              >
                 <div
                   className="usage-fill"
                   style={{ width: `${Math.min(100, (case_usage.used / Math.max(case_usage.limit, 1)) * 100)}%` }}
@@ -123,7 +130,8 @@ export default function Dashboard() {
           {payments.length === 0 ? (
             <p className="muted">No payments yet.</p>
           ) : (
-            <table className="table">
+            <div className="table-wrap" role="region" aria-label="Payment history" tabIndex={0}>
+<table className="table">
               <thead>
                 <tr>
                   <th>Invoice</th>
@@ -150,6 +158,7 @@ export default function Dashboard() {
                 ))}
               </tbody>
             </table>
+</div>
           )}
         </div>
       </div>

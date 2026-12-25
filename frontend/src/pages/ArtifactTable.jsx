@@ -77,9 +77,9 @@ export default function ArtifactTable() {
         </p>
       </div>
 
-      <div className="tabs">
+      <div className="tabs" role="navigation" aria-label="Artifact types">
         {Object.entries(KIND_LABELS).map(([k, label]) => (
-          <Link key={k} to={`/cases/${caseId}/artifacts/${k}`} className={k === kind ? 'active' : ''}>
+          <Link key={k} to={`/cases/${caseId}/artifacts/${k}`} className={k === kind ? 'active' : ''} aria-current={k === kind ? 'page' : undefined}>
             {label}
           </Link>
         ))}
@@ -100,6 +100,7 @@ export default function ArtifactTable() {
             <input
               type="search"
               placeholder={`Search ${KIND_LABELS[kind]?.toLowerCase()}…`}
+              aria-label={`Search ${KIND_LABELS[kind]?.toLowerCase()}`}
               value={q}
               onChange={(e) => {
                 setPage(1)
@@ -107,7 +108,7 @@ export default function ArtifactTable() {
               }}
             />
             {data.evidence_options.length > 1 && (
-              <select
+              <select aria-label="All evidence files"
                 value={evidenceFilter}
                 onChange={(e) => {
                   setPage(1)
@@ -154,12 +155,24 @@ export default function ArtifactTable() {
             </div>
           ) : (
             <>
-              <table className="table" style={{ marginTop: 16 }}>
+              <div className="table-wrap" role="region" aria-label="Artifact rows" tabIndex={0}>
+<table className="table">
                 <thead>
                   <tr>
                     {data.columns.map((col) => (
-                      <th key={col.field} style={{ cursor: 'pointer' }} onClick={() => toggleSort(col.field)}>
-                        {col.label} {sort.replace('-', '') === col.field ? (sort.startsWith('-') ? '↓' : '↑') : ''}
+                      <th
+                        key={col.field}
+                        scope="col"
+                        aria-sort={
+                          sort.replace('-', '') === col.field ? (sort.startsWith('-') ? 'descending' : 'ascending') : 'none'
+                        }
+                      >
+                        <button type="button" className="sort-btn" onClick={() => toggleSort(col.field)}>
+                          {col.label}
+                          <span className="sort-ind" aria-hidden="true">
+                            {sort.replace('-', '') === col.field ? (sort.startsWith('-') ? '↓' : '↑') : ''}
+                          </span>
+                        </button>
                       </th>
                     ))}
                   </tr>
@@ -174,6 +187,7 @@ export default function ArtifactTable() {
                   ))}
                 </tbody>
               </table>
+</div>
               <Pagination count={data.count} pageSize={50} page={page} onChange={setPage} />
             </>
           )}

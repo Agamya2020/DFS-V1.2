@@ -6,6 +6,7 @@ from .models import Case
 class CaseListSerializer(serializers.ModelSerializer):
     investigator_name = serializers.CharField(source="investigator.get_full_name", read_only=True)
     investigator_username = serializers.CharField(source="investigator.username", read_only=True)
+    investigator_id = serializers.IntegerField(read_only=True)
     evidence_count = serializers.ReadOnlyField()
     parsed_evidence_count = serializers.ReadOnlyField()
 
@@ -13,7 +14,7 @@ class CaseListSerializer(serializers.ModelSerializer):
         model = Case
         fields = [
             "id", "case_number", "name", "status", "priority", "subject_name",
-            "tags", "investigator_name", "investigator_username",
+            "tags", "investigator_name", "investigator_username", "investigator_id",
             "evidence_count", "parsed_evidence_count", "is_demo",
             "created_at", "updated_at", "closed_at",
         ]

@@ -1,96 +1,104 @@
-import { NavLink, useNavigate, useLocation } from 'react-router-dom'
+import { NavLink, Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../api/AuthContext'
 import { accountsApi } from '../api/client'
 import agamyaLogo from '../assets/agamya-logo.jpg'
-import BackButton from './BackButton'
 import ThemeToggle from './ThemeToggle'
+import { roleLabel } from './roleLabel'
 
-// Pages that are natural "home base" screens for their audience -- no back
-// button needed there since there's nowhere more "back" to go.
-const NO_BACK_PATHS = new Set(['/', '/dashboard', '/login', '/signup'])
-
-export default function Nav() {
+/**
+ * Top header navigation. Same links and visibility rules as before:
+ * authenticated-only items, Accounts for administrators, Manage Plans for
+ * superusers, and a compact Sign in for anonymous visitors.
+ * `open` / `onClose` drive the collapsible menu on small screens.
+ */
+export default function Nav({ open, onToggle, onClose }) {
   const { me, loading, refresh } = useAuth()
   const navigate = useNavigate()
-  const location = useLocation()
+  const authed = !!me?.authenticated
 
   async function onLogout() {
     try {
       await accountsApi.logout()
     } finally {
       await refresh()
+      onClose()
       navigate('/login')
     }
   }
 
-  const showBack = !NO_BACK_PATHS.has(location.pathname)
+  const link = (to, label, end = false) => (
+    <NavLink to={to} end={end} className="nav-link" onClick={onClose}>
+      {label}
+    </NavLink>
+  )
 
   return (
-    <header className="nav">
-      <div className="nav-inner">
-        {showBack && (
-          <BackButton
-            className="nav-back-btn"
-            fallback={me?.authenticated ? '/dashboard' : '/'}
-          />
-        )}
-        <div className="nav-brand">
-          <img src={agamyaLogo} alt="Agamya Cyber Tech" className="nav-brand-logo" />
-          <span className="nav-brand-mark">DFS</span>
-          <span className="nav-brand-name">Digital Forensics Suite</span>
-        </div>
-        <nav className="nav-links">
-          {me?.authenticated && (
-            <>
-              <NavLink to="/dashboard" end className={({ isActive }) => (isActive ? 'active' : '')}>
-                Dashboard
+    <header className="site-header">
+      <div className="site-header-inner">
+        <Link to={authed ? '/dashboard' : '/login'} className="brand" onClick={onClose}>
+          <span className="brand-logo-wrap">
+            <img src={agamyaLogo} alt="Agamya Cyber Tech" className="brand-logo" />
+          </span>
+          <span className="brand-text">
+            <span className="brand-mark">Digital Forensics Suite</span>
+            <span className="brand-name">Agamya Cyber Tech</span>
+          </span>
+        </Link>
+        <span className="header-divider" aria-hidden="true" />
+
+        <button
+          type="button"
+          className="menu-toggle"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-controls="site-menu"
+        >
+          {open ? 'Close' : 'Menu'}
+        </button>
+
+        <div id="site-menu" className={`site-menu ${open ? 'is-open' : ''}`}>
+          <nav className="site-nav" aria-label="Main navigation">
+            {authed && link('/dashboard', 'Dashboard', true)}
+            {authed && link('/cases', 'Cases')}
+            {authed && link('/audit', 'Audit Log')}
+            {/* {!authed && link('/pricing', 'Pricing') } */}
+            {authed && link('/billing', 'My Subscription')}
+            {authed && link('/profile', 'Profile')}
+            {authed && me?.is_admin && link('/admin/users', 'Accounts')}
+            {me?.is_superuser && link('/admin/plans', 'Manage Plans')}
+          </nav>
+
+          <div className="header-account">
+            <ThemeToggle />
+            {loading ? (
+              <span className="muted">Loading…</span>
+            ) : authed ? (
+              <>
+                {me.organization?.plan && (
+                  <Link
+                    to="/billing"
+                    className="plan-chip"
+                    onClick={onClose}
+                    title="View subscription"
+                  >
+                    <span className="plan-chip-label">Plan</span>
+                    <span className="plan-chip-name">{me.organization.plan.name}</span>
+                  </Link>
+                )}
+                <span className="user-chip">
+                  <span className="user-name">{me.username}</span>
+                  {me.role && <span className="role-pill">{roleLabel(me.role)}</span>}
+                </span>
+                <button type="button" className="btn btn-sm" onClick={onLogout}>
+                  Log out
+                </button>
+              </>
+            ) : (
+              <NavLink className="btn btn-primary btn-sm" to="/login" onClick={onClose}>
+                Sign in
               </NavLink>
-              <NavLink to="/cases" className={({ isActive }) => (isActive ? 'active' : '')}>
-                Cases
-              </NavLink>
-              <NavLink to="/audit" className={({ isActive }) => (isActive ? 'active' : '')}>
-                Audit Log
-              </NavLink>
-            </>
-          )}
-          <NavLink to="/pricing" className={({ isActive }) => (isActive ? 'active' : '')}>
-            Pricing
-          </NavLink>
-          {me?.authenticated && (
-            <NavLink to="/billing" className={({ isActive }) => (isActive ? 'active' : '')}>
-              My Subscription
-            </NavLink>
-          )}
-          {me?.is_superuser && (
-            <NavLink to="/admin/plans" className={({ isActive }) => (isActive ? 'active' : '')}>
-              Manage Plans
-            </NavLink>
-          )}
-        </nav>
-        <div className="nav-user">
-          <ThemeToggle />
-          {loading ? (
-            <span className="nav-user-loading">…</span>
-          ) : me?.authenticated ? (
-            <>
-              <NavLink to="/profile" className="nav-username">
-                {me.username}
-                {me.role && <span className="role-pill">{me.role}</span>}
-              </NavLink>
-              <button className="btn btn-ghost btn-sm" onClick={onLogout}>
-                Log out
-              </button>
-            </>
-          ) : (
-            <>
-              <NavLink className="btn btn-ghost btn-sm" to="/login">
-                Log in
-              </NavLink>
-              <NavLink className="btn btn-primary btn-sm" to="/signup">
-                Sign up
-              </NavLink>
-            </>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </header>

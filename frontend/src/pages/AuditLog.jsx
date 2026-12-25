@@ -48,14 +48,14 @@ export default function AuditLog() {
           <div className="toolbar">
             <input
               type="search"
-              placeholder="Search activity…"
+              placeholder="Search activity…" aria-label="Search activity…"
               value={q}
               onChange={(e) => {
                 setPage(1)
                 setQ(e.target.value)
               }}
             />
-            <select
+            <select aria-label="All actions"
               value={action}
               onChange={(e) => {
                 setPage(1)
@@ -77,7 +77,8 @@ export default function AuditLog() {
             </div>
           ) : (
             <>
-              <table className="table" style={{ marginTop: 16 }}>
+              <div className="table-wrap" role="region" aria-label="Audit log entries" tabIndex={0}>
+<table className="table">
                 <thead>
                   <tr>
                     <th>Time</th>
@@ -99,6 +100,7 @@ export default function AuditLog() {
                   ))}
                 </tbody>
               </table>
+</div>
               <Pagination count={data.count} pageSize={50} page={page} onChange={setPage} />
             </>
           )}

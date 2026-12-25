@@ -1,4 +1,4 @@
-const LABELS = {
+export const LABELS = {
   csv_export: 'CSV export',
   xlsx_export: 'XLSX export',
   json_export: 'JSON export',
@@ -19,8 +19,9 @@ export default function FileAccessBadges({ fileAccess }) {
           const on = !!fileAccess[key]
           return (
             <li key={key} className={on ? 'on' : 'off'}>
-              <span className="dot" />
+              <span className="dot" aria-hidden="true">{on ? '✓' : '–'}</span>
               {label}
+              <span className="sr-only">{on ? ' — included' : ' — not included'}</span>
             </li>
           )
         })}

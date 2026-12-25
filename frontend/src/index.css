@@ -1,2 +1,241 @@
+/* Global typography - IBM Plex Sans */
+
+:root {
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html,
+body,
+#root {
+  font-family: 'IBM Plex Sans', sans-serif;
+}
+
+body,
+button,
+input,
+textarea,
+select {
+  font-family: 'IBM Plex Sans', sans-serif;
+}
+
+
+
 * { margin: 0; padding: 0; }
 html, body, #root { height: 100%; }
+
+
+
+/* ==========================================
+   DFS DASHBOARD — STRUCTURED LAYOUT
+   ========================================== */
+
+/* Main content width */
+.page.dashboard-page {
+  width: min(100% - 48px, 1440px);
+  max-width: 1440px;
+  margin-inline: auto;
+  padding: 32px 0 64px;
+  box-sizing: border-box;
+}
+
+/* Header */
+.dashboard-page .page-head-branded {
+  margin-bottom: 26px;
+  gap: 16px;
+}
+
+.dashboard-page .page-head-branded h1 {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+
+/* Statistics */
+.dashboard-page .stat-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.dashboard-page .stat-card {
+  min-width: 0;
+  padding: 22px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-1);
+}
+
+.dashboard-page .stat-value {
+  font-size: 30px;
+}
+
+/* Actions */
+.dashboard-page .toolbar {
+  margin: 22px 0;
+  padding: 16px;
+  border-radius: 12px;
+  gap: 12px;
+}
+
+/* Case assignment */
+.dashboard-page .panel-stack {
+  gap: 22px;
+  margin-top: 24px;
+}
+
+/* Browser coverage + recovery */
+.dashboard-page .two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  align-items: stretch;
+}
+
+.dashboard-page .two-col > * {
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow-1);
+}
+
+/* Card headings */
+.dashboard-page .card-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* Coverage */
+.dashboard-page .coverage-row {
+  padding: 15px 0;
+  grid-template-columns: 100px minmax(0, 1fr) auto;
+  gap: 12px;
+}
+
+/* Recovery */
+.dashboard-page .recovery-answer {
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.dashboard-page .mini-stats {
+  gap: 16px;
+  padding: 22px 0;
+}
+
+.dashboard-page .mini-value {
+  font-size: 28px;
+}
+
+/* Bottom dashboard sections */
+.dashboard-page .home-grid {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr);
+  gap: 22px;
+  align-items: stretch;
+  margin-top: 24px;
+}
+
+.dashboard-page .home-col {
+  min-width: 0;
+  gap: 22px;
+}
+
+/* All lower cards */
+.dashboard-page .home-col > .card {
+  min-width: 0;
+  padding: 24px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: var(--shadow-1);
+}
+
+/* Consistent card headers */
+.dashboard-page .card-head {
+  min-height: 30px;
+  margin-bottom: 18px;
+  align-items: center;
+}
+
+/* Recent cases */
+.dashboard-page .evidence-list {
+  gap: 10px;
+}
+
+.dashboard-page .evidence-row {
+  padding: 14px;
+  border-radius: 8px;
+}
+
+/* Recent activity */
+.dashboard-page .activity-list li {
+  padding: 14px 0 14px 24px;
+}
+
+/* Subscription */
+.dashboard-page .status-strip {
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+}
+
+/* Plan usage */
+.dashboard-page .usage-bar {
+  margin: 18px 0 24px;
+}
+
+.dashboard-page .usage-track {
+  height: 8px;
+  border-radius: 20px;
+}
+
+/* Prevent content overflow */
+.dashboard-page .home-col,
+.dashboard-page .two-col > *,
+.dashboard-page .stat-card {
+  overflow-wrap: anywhere;
+}
+
+/* Tablet */
+@media (max-width: 1100px) {
+  .page.dashboard-page {
+    width: calc(100% - 40px);
+  }
+
+  .dashboard-page .stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dashboard-page .home-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Mobile */
+@media (max-width: 760px) {
+  .page.dashboard-page {
+    width: calc(100% - 28px);
+    padding-top: 22px;
+  }
+
+  .dashboard-page .two-col {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-page .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .dashboard-page .home-col > .card,
+  .dashboard-page .two-col > * {
+    padding: 18px;
+  }
+}

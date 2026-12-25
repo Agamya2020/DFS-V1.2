@@ -113,6 +113,36 @@ class CaseDetailAPI(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class CaseAssignAPI(APIView):
+    """POST /api/cases/<pk>/assign/ {"user_id": N} -- an administrator hands
+    the case to another member of the same organization."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        from django.contrib.auth import get_user_model
+
+        case = get_object_or_404(Case.objects.select_related("investigator"), pk=pk)
+        require_edit(request.user, case)
+        if not request.user.profile.is_admin_role:
+            raise PermissionDenied("Only an administrator can assign cases.")
+        try:
+            user_id = int(request.data.get("user_id"))
+        except (TypeError, ValueError):
+            raise ValidationError({"user_id": "Choose a user to assign the case to."})
+        target = get_object_or_404(get_user_model(), pk=user_id)
+        if getattr(target.profile, "org_id", None) != case.organization_id:
+            raise ValidationError({"user_id": "That user is not in this organization."})
+        previous = case.investigator
+        case.investigator = target
+        case.save(update_fields=["investigator", "updated_at"])
+        log_action(
+            request, "case.assign",
+            f"Assigned from {previous.username} to {target.username}", case=case,
+        )
+        return Response(CaseDetailSerializer(case, context={"request": request}).data)
+
+
 class CaseStatusAPI(APIView):
     permission_classes = [permissions.IsAuthenticated]
 

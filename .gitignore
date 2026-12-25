@@ -1,0 +1,20 @@
+
+# Sensitive data and local databases
+.env
+.env.*
+*.sqlite3
+db.sqlite3
+
+# Browser recovery evidence and user data
+evidence_store/
+evidence/
+media/
+uploads/
+
+# Dependencies and generated files
+node_modules/
+dist/
+__pycache__/
+*.pyc
+venv/
+.venv/

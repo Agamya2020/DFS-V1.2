@@ -12,17 +12,29 @@ from rest_framework.views import APIView
 
 from auditlog.utils import log_action
 
-from .serializers import LoginSerializer, ProfileSerializer, SignupSerializer
+from .models import Profile
+from .serializers import (
+    CreateMemberSerializer, LoginSerializer, MemberSerializer, ProfileSerializer, SignupSerializer,
+)
 
 
 class SignupAPI(APIView):
-    """POST /api/accounts/signup/ -- creates the user, their own
-    single-owner Organization on the Free plan, and logs them in."""
+    """POST /api/accounts/signup/ -- first-run setup only. Creates the very
+    first administrator (and their Organization on the Free plan) on a fresh
+    install. Once any account exists, public sign-up is closed: further
+    accounts are created by an administrator via /api/accounts/users/."""
 
     permission_classes = [permissions.AllowAny]
 
     @method_decorator(ensure_csrf_cookie)
     def post(self, request):
+        from django.contrib.auth import get_user_model
+
+        if get_user_model().objects.exists():
+            return Response(
+                {"detail": "Public sign-up is closed. Ask an administrator to create your account."},
+                status=403,
+            )
         serializer = SignupSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
@@ -101,3 +113,35 @@ class PasswordChangeAPI(APIView):
         update_session_auth_hash(request, request.user)
         log_action(request, "auth.password_change", "Password changed")
         return Response({"ok": True})
+
+
+class MembersAPI(APIView):
+    """GET  /api/accounts/users/ -- members of the caller's organization.
+    POST /api/accounts/users/ -- administrator creates another account
+    (always an Administrator, placed in the caller's organization)."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _members(self, profile):
+        if not profile.org_id:
+            return Profile.objects.filter(pk=profile.pk)
+        return Profile.objects.filter(org_id=profile.org_id).select_related("user").order_by("user__username")
+
+    def get(self, request):
+        profile = request.user.profile
+        return Response({
+            "can_create": profile.is_admin_role,
+            "results": MemberSerializer(self._members(profile), many=True).data,
+        })
+
+    def post(self, request):
+        profile = request.user.profile
+        if not profile.is_admin_role:
+            return Response({"detail": "Only an administrator can create accounts."}, status=403)
+        if not profile.org_id:
+            return Response({"detail": "Your account is not attached to an organization."}, status=400)
+        serializer = CreateMemberSerializer(data=request.data, context={"admin_profile": profile})
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        log_action(request, "auth.user_create", f"Administrator account created: {user.username}")
+        return Response(MemberSerializer(user.profile).data, status=201)

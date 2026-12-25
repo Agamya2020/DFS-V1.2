@@ -36,14 +36,14 @@ export default function CaseList() {
       <div className="toolbar">
         <input
           type="search"
-          placeholder="Search cases…"
+          placeholder="Search cases…" aria-label="Search cases…"
           value={q}
           onChange={(e) => {
             setPage(1)
             setQ(e.target.value)
           }}
         />
-        <select
+        <select aria-label="All statuses"
           value={status}
           onChange={(e) => {
             setPage(1)
@@ -62,12 +62,14 @@ export default function CaseList() {
           <Link
             className="btn btn-primary"
             to="/cases/new"
+            aria-disabled={!(data.case_usage.allowed && !data.is_read_only)}
+            tabIndex={data.case_usage.allowed && !data.is_read_only ? undefined : -1}
             style={{
               pointerEvents: data.case_usage.allowed && !data.is_read_only ? 'auto' : 'none',
               opacity: data.case_usage.allowed && !data.is_read_only ? 1 : 0.5,
             }}
           >
-            + New case
+            New case
           </Link>
         )}
       </div>

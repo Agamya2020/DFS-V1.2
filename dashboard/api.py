@@ -59,3 +59,138 @@ class DashboardStatsAPI(APIView):
             "activity_last_week": activity_last_week,
             "case_usage": limit_status(org, "cases"),
         })
+
+
+# ---------------------------------------------------------------------------
+# Browser coverage
+# ---------------------------------------------------------------------------
+KNOWN_BROWSERS = ["Chrome", "Edge", "Brave", "Opera", "Firefox", "Safari"]
+
+
+def _browser_of(item):
+    """Best-effort browser name for one evidence item: the local scan records
+    it in the note ("Auto-detected: Chrome (Default)"); otherwise the file
+    type tells us the family (Firefox / Safari are unambiguous, Chromium
+    files could be any Chromium browser)."""
+    note = item["note"] or ""
+    for name in KNOWN_BROWSERS:
+        if note.startswith(f"Auto-detected: {name} ("):
+            return name
+    etype = item["evidence_type"]
+    if etype.startswith("firefox_"):
+        return "Firefox"
+    if etype.startswith("safari_"):
+        return "Safari"
+    if etype.startswith("chromium_"):
+        return "Chromium (browser not identified)"
+    return None
+
+
+class BrowserCoverageAPI(APIView):
+    """GET /api/dashboard/browser-coverage/ -- which browsers the collected
+    evidence came from, and (on a local desktop deployment with local scan
+    enabled) which browsers are installed on this computer but have not been
+    collected yet. Existence-only check; no file contents are read."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from django.conf import settings
+
+        cases_qs = visible_cases_qs(request.user, Case.objects.all())
+        items = EvidenceItem.objects.filter(case__in=cases_qs).values("evidence_type", "note", "case_id")
+
+        per_browser = {}
+        for it in items:
+            b = _browser_of(it)
+            if not b:
+                continue
+            d = per_browser.setdefault(b, {"files": 0, "cases": set()})
+            d["files"] += 1
+            d["cases"].add(it["case_id"])
+
+        local_scan = bool(getattr(settings, "ENABLE_LOCAL_BROWSER_SCAN", False))
+        installed = None
+        if local_scan:
+            from core.browser_detect import detect_all
+            installed = {}
+            for prof in detect_all():
+                installed[prof.browser] = installed.get(prof.browser, 0) + 1
+
+        browsers = []
+        for name in KNOWN_BROWSERS:
+            d = per_browser.get(name)
+            browsers.append({
+                "name": name,
+                "collected": bool(d),
+                "files": d["files"] if d else 0,
+                "cases": len(d["cases"]) if d else 0,
+                "installed": (name in installed) if installed is not None else None,
+                "profiles": installed.get(name, 0) if installed is not None else None,
+            })
+        unidentified = per_browser.get("Chromium (browser not identified)")
+
+        collected = [b["name"] for b in browsers if b["collected"]]
+        pending = [b["name"] for b in browsers if b["installed"] and not b["collected"]]
+        return Response({
+            "browsers": browsers,
+            "collected_count": len(collected),
+            "total_known": len(KNOWN_BROWSERS),
+            "local_scan_enabled": local_scan,
+            "installed_count": sum(1 for b in browsers if b["installed"]) if installed is not None else None,
+            "pending": pending,
+            "unidentified_chromium_files": unidentified["files"] if unidentified else 0,
+        })
+
+
+# ---------------------------------------------------------------------------
+# Deleted-history recovery overview
+# ---------------------------------------------------------------------------
+class RecoveryOverviewAPI(APIView):
+    """GET /api/dashboard/recovery-overview/ -- how much deleted browser data
+    has been recovered across the caller's cases, and which evidence files
+    are eligible for a recovery run but haven't had one yet."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    CARVABLE = ("chromium_history", "chromium_logins", "chromium_cookies", "chromium_downloads",
+                "firefox_history", "firefox_logins", "firefox_cookies")
+
+    def get(self, request):
+        from billing.access import has_feature, is_org_read_only
+        from recovery.models import RecoveredRecord, RecoveryRun
+
+        org = org_of(request.user)
+        cases_qs = visible_cases_qs(request.user, Case.objects.all())
+        records = RecoveredRecord.objects.filter(evidence__case__in=cases_qs)
+
+        by_kind = {r["kind"]: r["n"] for r in records.values("kind").annotate(n=Count("id"))}
+        by_conf = {r["confidence"]: r["n"] for r in records.values("confidence").annotate(n=Count("id"))}
+
+        eligible = EvidenceItem.objects.filter(case__in=cases_qs, evidence_type__in=self.CARVABLE)
+        run_ids = set(RecoveryRun.objects.filter(case__in=cases_qs).values_list("evidence_id", flat=True))
+        not_run = eligible.exclude(id__in=run_ids).select_related("case").order_by("-uploaded_at")[:5]
+
+        cases_with = list(
+            records.values("evidence__case_id", "evidence__case__case_number", "evidence__case__name")
+            .annotate(n=Count("id")).order_by("-n")[:5]
+        )
+
+        return Response({
+            "feature_enabled": has_feature(org, "feature_data_recovery"),
+            "read_only_plan": is_org_read_only(org),
+            "total_recovered": records.count(),
+            "history_recovered": by_kind.get("history", 0),
+            "by_kind": by_kind,
+            "by_confidence": by_conf,
+            "eligible_files": eligible.count(),
+            "files_not_scanned": eligible.exclude(id__in=run_ids).count(),
+            "top_cases": [
+                {"id": c["evidence__case_id"], "case_number": c["evidence__case__case_number"],
+                 "name": c["evidence__case__name"], "records": c["n"]} for c in cases_with
+            ],
+            "next_to_scan": [
+                {"evidence_id": e.id, "filename": e.original_filename, "case_id": e.case_id,
+                 "case_number": e.case.case_number} for e in not_run
+            ],
+        })

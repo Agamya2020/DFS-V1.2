@@ -7,23 +7,46 @@ export default function Pagination({ count, pageSize = 15, page, onChange }) {
   const end = Math.min(totalPages, start + 4)
   for (let p = start; p <= end; p++) pages.push(p)
 
+  const from = (page - 1) * pageSize + 1
+  const to = Math.min(count, page * pageSize)
+
   return (
-    <div className="pagination">
-      <button disabled={page <= 1} onClick={() => onChange(page - 1)}>
-        ‹
-      </button>
-      {start > 1 && <button onClick={() => onChange(1)}>1</button>}
-      {start > 2 && <span>…</span>}
-      {pages.map((p) => (
-        <button key={p} className={p === page ? 'active' : ''} onClick={() => onChange(p)}>
-          {p}
+    <nav className="pagination" aria-label="Pagination">
+      <span className="pagination-summary">
+        {from}–{to} of {count}
+      </span>
+      <div className="pagination-pages">
+        <button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label="Previous page">
+          ‹
         </button>
-      ))}
-      {end < totalPages - 1 && <span>…</span>}
-      {end < totalPages && <button onClick={() => onChange(totalPages)}>{totalPages}</button>}
-      <button disabled={page >= totalPages} onClick={() => onChange(page + 1)}>
-        ›
-      </button>
-    </div>
+        {start > 1 && (
+          <button type="button" onClick={() => onChange(1)} aria-label="Page 1">
+            1
+          </button>
+        )}
+        {start > 2 && <span aria-hidden="true">…</span>}
+        {pages.map((p) => (
+          <button
+            type="button"
+            key={p}
+            className={p === page ? 'active' : ''}
+            aria-current={p === page ? 'page' : undefined}
+            aria-label={`Page ${p}`}
+            onClick={() => onChange(p)}
+          >
+            {p}
+          </button>
+        ))}
+        {end < totalPages - 1 && <span aria-hidden="true">…</span>}
+        {end < totalPages && (
+          <button type="button" onClick={() => onChange(totalPages)} aria-label={`Page ${totalPages}`}>
+            {totalPages}
+          </button>
+        )}
+        <button type="button" disabled={page >= totalPages} onClick={() => onChange(page + 1)} aria-label="Next page">
+          ›
+        </button>
+      </div>
+    </nav>
   )
 }

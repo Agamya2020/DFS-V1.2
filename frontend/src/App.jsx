@@ -1,8 +1,8 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './api/AuthContext'
 import { ThemeProvider } from './api/ThemeContext'
-import Nav from './components/Nav'
-import { RequireAuth, RequireAdmin } from './components/Guard'
+import AppShell from './components/AppShell'
+import { RequireAuth, RequireAdmin, RequireOrgAdmin } from './components/Guard'
 
 import Login from './pages/Login'
 import Signup from './pages/Signup'
@@ -10,6 +10,7 @@ import Pricing from './pages/Pricing'
 import Checkout from './pages/Checkout'
 import BillingDashboard from './pages/Dashboard'
 import AdminPlans from './pages/AdminPlans'
+import Accounts from './pages/Accounts'
 import DashboardHome from './pages/DashboardHome'
 import CaseList from './pages/CaseList'
 import CaseForm from './pages/CaseForm'
@@ -24,7 +25,7 @@ import './App.css'
 function Home() {
   const { me, loading } = useAuth()
   if (loading) return <div className="page loading">Loading…</div>
-  return <Navigate to={me?.authenticated ? '/dashboard' : '/pricing'} replace />
+  return <Navigate to={me?.authenticated ? '/dashboard' : '/login'} replace />
 }
 
 export default function App() {
@@ -32,8 +33,7 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
-          <Nav />
-          <main className="main">
+          <AppShell>
             <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
@@ -54,6 +54,14 @@ export default function App() {
                 <RequireAuth>
                   <BillingDashboard />
                 </RequireAuth>
+              }
+            />
+            <Route
+              path="/admin/users"
+              element={
+                <RequireOrgAdmin>
+                  <Accounts />
+                </RequireOrgAdmin>
               }
             />
             <Route
@@ -153,7 +161,7 @@ export default function App() {
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-          </main>
+          </AppShell>
         </BrowserRouter>
       </AuthProvider>
     </ThemeProvider>

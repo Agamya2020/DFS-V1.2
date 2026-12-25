@@ -75,17 +75,17 @@ export default function CaseForm() {
 
       <form className="auth-card" onSubmit={onSubmit}>
         <div className="field">
-          <label>Case name</label>
-          <input value={form.name} onChange={(e) => set('name', e.target.value)} required autoFocus />
+          <label htmlFor="f-case-name">Case name</label>
+          <input id="f-case-name" value={form.name} onChange={(e) => set('name', e.target.value)} required autoFocus />
         </div>
         <div className="field">
-          <label>Description</label>
-          <textarea value={form.description} onChange={(e) => set('description', e.target.value)} />
+          <label htmlFor="f-description">Description</label>
+          <textarea id="f-description" value={form.description} onChange={(e) => set('description', e.target.value)} />
         </div>
         <div className="field-row">
           <div className="field">
-            <label>Priority</label>
-            <select value={form.priority} onChange={(e) => set('priority', e.target.value)}>
+            <label htmlFor="f-priority">Priority</label>
+            <select id="f-priority" value={form.priority} onChange={(e) => set('priority', e.target.value)}>
               <option value="low">Low</option>
               <option value="medium">Medium</option>
               <option value="high">High</option>
@@ -94,8 +94,8 @@ export default function CaseForm() {
           </div>
           {isEdit && (
             <div className="field">
-              <label>Status</label>
-              <select value={form.status} onChange={(e) => set('status', e.target.value)}>
+              <label htmlFor="f-status">Status</label>
+              <select id="f-status" value={form.status} onChange={(e) => set('status', e.target.value)}>
                 <option value="open">Open</option>
                 <option value="closed">Closed</option>
                 <option value="archived">Archived</option>
@@ -104,12 +104,12 @@ export default function CaseForm() {
           )}
         </div>
         <div className="field">
-          <label>Subject / custodian</label>
-          <input value={form.subject_name} onChange={(e) => set('subject_name', e.target.value)} />
+          <label htmlFor="f-subject-custodian">Subject / custodian</label>
+          <input id="f-subject-custodian" value={form.subject_name} onChange={(e) => set('subject_name', e.target.value)} />
         </div>
         <div className="field">
-          <label>Tags (comma-separated)</label>
-          <input value={form.tags} onChange={(e) => set('tags', e.target.value)} />
+          <label htmlFor="f-tags-comma-separated">Tags (comma-separated)</label>
+          <input id="f-tags-comma-separated" value={form.tags} onChange={(e) => set('tags', e.target.value)} />
         </div>
         <div className="form-actions">
           <button className="btn btn-primary" disabled={busy} type="submit">

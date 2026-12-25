@@ -250,3 +250,9 @@ LOGGING = {
     },
     'root': {'handlers': ['console'], 'level': 'INFO'},
 }
+
+# Local machine scanning configuration
+DFS_ENABLE_LOCAL_SCAN = (
+    os.environ.get("DFS_ENABLE_LOCAL_SCAN", "False").strip().lower()
+    in ("true", "1", "yes", "on")
+)

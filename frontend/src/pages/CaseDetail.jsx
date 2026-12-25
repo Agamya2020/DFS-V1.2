@@ -135,51 +135,49 @@ export default function CaseDetail() {
         {success}
       </Banner>
 
-      <div className="detail-head">
-        <div className="detail-head-left">
-          <div className="case-card-num">{caseObj.case_number}</div>
-          <h1>{caseObj.name}</h1>
-          <div className="case-card-meta">
-            <Badge kind={caseObj.status} />
-            <Badge kind={caseObj.priority} />
+      <section className="summary-card" aria-label="Case summary">
+        <div className="detail-head">
+          <div className="detail-head-left">
+            <div className="case-card-num">{caseObj.case_number}</div>
+            <h1>{caseObj.name}</h1>
+            <div className="case-card-meta">
+              <Badge kind={caseObj.status} />
+              <Badge kind={caseObj.priority} />
+            </div>
+          </div>
+          <div className="detail-actions">
+            {canEdit && (
+              <>
+                <Link className="btn btn-ghost" to={`/cases/${id}/edit`}>
+                  Edit
+                </Link>
+                {caseObj.status !== 'closed' ? (
+                  <button className="btn btn-ghost" disabled={busy} onClick={() => handleStatus('closed')}>
+                    Mark closed
+                  </button>
+                ) : (
+                  <button className="btn btn-ghost" disabled={busy} onClick={() => handleStatus('open')}>
+                    Reopen
+                  </button>
+                )}
+              </>
+            )}
+            <button
+              className="btn btn-primary"
+              onClick={handleDownloadReport}
+              disabled={downloadingReport}
+              title={plan?.file_access?.pdf_reports ? 'Download chain-of-custody PDF' : 'Requires a plan with PDF reports'}
+            >
+              {downloadingReport ? 'Generating…' : 'PDF report'}
+            </button>
           </div>
         </div>
-        <div className="detail-actions">
-          {canEdit && (
-            <>
-              <Link className="btn btn-ghost" to={`/cases/${id}/edit`}>
-                Edit
-              </Link>
-              {caseObj.status !== 'closed' ? (
-                <button className="btn btn-ghost" disabled={busy} onClick={() => handleStatus('closed')}>
-                  Mark closed
-                </button>
-              ) : (
-                <button className="btn btn-ghost" disabled={busy} onClick={() => handleStatus('open')}>
-                  Reopen
-                </button>
-              )}
-              <button className="btn btn-danger-ghost" disabled={busy} onClick={handleDelete}>
-                Delete
-              </button>
-            </>
-          )}
-          <button
-            className="btn btn-ghost"
-            onClick={handleDownloadReport}
-            disabled={downloadingReport}
-            title={plan?.file_access?.pdf_reports ? 'Download chain-of-custody PDF' : 'Requires a plan with PDF reports'}
-          >
-            {downloadingReport ? 'Generating…' : 'PDF report'}
-          </button>
-        </div>
-      </div>
+        {caseObj.description && <p className="case-description">{caseObj.description}</p>}
+      </section>
 
       {!plan?.file_access?.pdf_reports && (
         <PlanLimitNotice>Chain-of-custody PDF reports aren't included on your current plan.</PlanLimitNotice>
       )}
-
-      {caseObj.description && <p className="muted">{caseObj.description}</p>}
 
       <div className="meta-grid">
         <div className="meta-item">
@@ -219,9 +217,11 @@ export default function CaseDetail() {
           <Link
             className="btn btn-primary btn-sm"
             to={`/cases/${id}/upload`}
+            aria-disabled={atEvidenceLimit}
+            tabIndex={atEvidenceLimit ? -1 : undefined}
             style={{ pointerEvents: atEvidenceLimit ? 'none' : 'auto', opacity: atEvidenceLimit ? 0.5 : 1 }}
           >
-            + Upload evidence
+            Upload evidence
           </Link>
         )}
       </div>
@@ -231,13 +231,15 @@ export default function CaseDetail() {
         </PlanLimitNotice>
       )}
 
-      <div className="artifact-links">
+      <div className="artifact-links" role="group" aria-label="Artifacts and recovery tools">
+        <span className="artifact-links-label">Artifacts</span>
         {ARTIFACT_KINDS.map(({ kind, label }) => (
           <Link key={kind} className="btn btn-ghost btn-sm" to={`/cases/${id}/artifacts/${kind}`}>
             {label}
           </Link>
         ))}
         <span className="artifact-links-sep" aria-hidden="true" />
+        <span className="artifact-links-label">Recovery</span>
         <Link className="btn btn-ghost btn-sm" to={`/cases/${id}/recovery/deleted`}>
           Deleted data
         </Link>
@@ -250,9 +252,10 @@ export default function CaseDetail() {
       </div>
 
       {caseObj.evidence_items.length === 0 ? (
-        <p className="muted" style={{ marginTop: 16 }}>
-          No evidence uploaded yet.
-        </p>
+        <div className="empty-state">
+          <h3>No evidence uploaded yet</h3>
+          <p>Uploaded artifacts are hashed, type-detected and parsed automatically.</p>
+        </div>
       ) : (
         <div className="evidence-list" style={{ marginTop: 16 }}>
           {caseObj.evidence_items.map((ev) => (
@@ -263,7 +266,7 @@ export default function CaseDetail() {
                   {ev.evidence_type_display} · {bytesFmt(ev.size_bytes)} · {ev.row_count} rows · {fmtDate(ev.uploaded_at)}
                 </span>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div className="evidence-row-actions">
                 <Badge kind={ev.status} />
                 {canEdit && (
                   <>
@@ -282,6 +285,18 @@ export default function CaseDetail() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {canEdit && (
+        <div className="danger-zone">
+          <div>
+            <strong>Delete this case</strong>
+            <span>Permanently deletes {caseObj.case_number}. This cannot be undone.</span>
+          </div>
+          <button className="btn btn-danger-ghost" disabled={busy} onClick={handleDelete}>
+            Delete case
+          </button>
         </div>
       )}
     </div>

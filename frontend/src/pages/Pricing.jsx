@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { useAuth } from '../api/AuthContext'
-import FileAccessBadges from '../components/FileAccessBadges'
+import FileAccessBadges, { LABELS as ACCESS_LABELS } from '../components/FileAccessBadges'
 import Banner from '../components/Banner'
 
 const fmtINR = (n) =>
@@ -63,11 +63,11 @@ export default function Pricing() {
         </p>
       </div>
 
-      <div className="cycle-toggle">
-        <button className={cycle === 'monthly' ? 'active' : ''} onClick={() => setCycle('monthly')}>
+      <div className="cycle-toggle" role="group" aria-label="Billing cycle">
+        <button type="button" className={cycle === 'monthly' ? 'active' : ''} aria-pressed={cycle === 'monthly'} onClick={() => setCycle('monthly')}>
           Monthly
         </button>
-        <button className={cycle === 'yearly' ? 'active' : ''} onClick={() => setCycle('yearly')}>
+        <button type="button" className={cycle === 'yearly' ? 'active' : ''} aria-pressed={cycle === 'yearly'} onClick={() => setCycle('yearly')}>
           Yearly
           <span className="save-tag">save vs monthly</span>
         </button>
@@ -86,7 +86,11 @@ export default function Pricing() {
             const isCurrent = currentPlanId === plan.id
             return (
               <div key={plan.id} className={`plan-card ${isCurrent ? 'current' : ''}`}>
-                {isCurrent && <div className="plan-badge">Current plan</div>}
+                {isCurrent && (
+                  <div className="plan-badge">
+                    Current plan
+                  </div>
+                )}
                 <h2>{plan.name}</h2>
                 <p className="plan-tagline">{plan.tagline}</p>
                 <div className="plan-price">
@@ -143,6 +147,61 @@ export default function Pricing() {
             )
           })}
         </div>
+      )}
+
+      {!loading && plans.length > 0 && (
+        <section className="section-gap" aria-labelledby="compare-title">
+          <h2 id="compare-title" className="section-title" style={{ marginTop: 0 }}>
+            Compare plans
+          </h2>
+          <div className="table-wrap" role="region" aria-label="Plan comparison" tabIndex={0}>
+            <table className="table compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">Plan limits &amp; access</th>
+                  {plans.map((plan) => (
+                    <th scope="col" key={plan.id} className={currentPlanId === plan.id ? 'is-current' : ''}>
+                      {plan.name}
+                      {currentPlanId === plan.id && <span className="compare-current"> · Current</span>}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Active cases ({cycle})</th>
+                  {plans.map((plan) => (
+                    <td key={plan.id}>
+                      {plan.max_cases === 0 ? 'Unlimited' : cycle === 'yearly' ? plan.max_cases_yearly : plan.max_cases}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <th scope="row">Evidence files per case</th>
+                  {plans.map((plan) => (
+                    <td key={plan.id}>{plan.max_evidence_per_case === 0 ? 'Unlimited' : plan.max_evidence_per_case}</td>
+                  ))}
+                </tr>
+                {Object.entries(ACCESS_LABELS).map(([key, label]) => (
+                  <tr key={key}>
+                    <th scope="row">{label}</th>
+                    {plans.map((plan) => {
+                      const on = !!plan.file_access?.[key]
+                      return (
+                        <td key={plan.id}>
+                          <span className={`compare-flag ${on ? 'on' : 'off'}`}>
+                            <span aria-hidden="true">{on ? '✓' : '–'}</span>
+                            <span className="sr-only">{on ? 'Included' : 'Not included'}</span>
+                          </span>
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
     </div>
   )

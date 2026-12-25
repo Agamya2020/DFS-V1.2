@@ -39,7 +39,7 @@ export default function SystemTab({ caseId, summary, setSuccess, setError }) {
 
       <div className="chip-tabs">
         {CATS.map(([k, label]) => (
-          <button key={k} className={`chip-tab ${f.category === k ? 'active' : ''}`} onClick={() => setF((p) => ({ ...p, category: k, status: '' }))}>
+          <button key={k} className={`chip-tab ${f.category === k ? 'active' : ''}`} aria-pressed={f.category === k} onClick={() => setF((p) => ({ ...p, category: k, status: '' }))}>
             {label} <span className="count">{c.by_category[k] || 0}</span>
           </button>
         ))}
@@ -59,8 +59,8 @@ export default function SystemTab({ caseId, summary, setSuccess, setError }) {
       ) : (
         <>
           <div className="toolbar">
-            <input type="search" placeholder="Search…" value={f.q} onChange={(e) => setF((p) => ({ ...p, q: e.target.value }))} />
-            <select value={f.status} onChange={(e) => setF((p) => ({ ...p, status: e.target.value }))}>
+            <input type="search" placeholder="Search…" aria-label="Search…" value={f.q} onChange={(e) => setF((p) => ({ ...p, q: e.target.value }))} />
+            <select aria-label="Any status" value={f.status} onChange={(e) => setF((p) => ({ ...p, status: e.target.value }))}>
               <option value="">Any status</option>
               <option value="recovered_closed">Recovered closed tab</option>
               <option value="backup_only">Only in backup</option>
@@ -74,7 +74,8 @@ export default function SystemTab({ caseId, summary, setSuccess, setError }) {
             <div className="empty-state"><h3>Nothing in this category</h3></div>
           ) : (
             <>
-              <table className="table">
+              <div className="table-wrap" role="region" aria-label="Browser system data" tabIndex={0}>
+<table className="table">
                 <thead><tr><th>Browser</th><th>Item</th><th>Detail</th><th>Time</th><th>Status</th><th>Source file</th></tr></thead>
                 <tbody>
                   {data.results.map((r) => {
@@ -98,6 +99,7 @@ export default function SystemTab({ caseId, summary, setSuccess, setError }) {
                   })}
                 </tbody>
               </table>
+</div>
               {pager}
             </>
           )}

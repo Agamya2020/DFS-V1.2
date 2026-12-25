@@ -11,7 +11,7 @@ def ensure_profile(sender, instance, created, **kwargs):
     `createsuperuser` included -- so role checks never hit a DoesNotExist."""
     if created:
         profile, _ = Profile.objects.get_or_create(user=instance, defaults={
-            "role": Profile.Role.ADMIN if instance.is_superuser else Profile.Role.EXAMINER
+            "role": Profile.Role.ADMIN  # single-role suite: every account is an Administrator
         })
         # `createsuperuser` accounts bypass the signup form (and therefore
         # SignUpForm's Organization-creation step), so give them their own

@@ -44,9 +44,9 @@ export default function Recovery() {
         </p>
       </div>
 
-      <div className="tabs">
+      <div className="tabs" role="navigation" aria-label="Recovery tools">
         {TABS.map(([k, label]) => (
-          <Link key={k} to={`/cases/${caseId}/recovery/${k}`} className={k === active[0] ? 'active' : ''}>
+          <Link key={k} to={`/cases/${caseId}/recovery/${k}`} className={k === active[0] ? 'active' : ''} aria-current={k === active[0] ? 'page' : undefined}>
             {label}
           </Link>
         ))}

@@ -139,6 +139,8 @@ export const accountsApi = {
   profile: () => requestBase(ACCOUNTS_BASE, '/profile/'),
   updateProfile: (payload) => requestBase(ACCOUNTS_BASE, '/profile/', { method: 'PATCH', body: payload }),
   changePassword: (payload) => requestBase(ACCOUNTS_BASE, '/password-change/', { method: 'POST', body: payload }),
+  members: () => requestBase(ACCOUNTS_BASE, '/users/'),
+  createMember: (payload) => requestBase(ACCOUNTS_BASE, '/users/', { method: 'POST', body: payload }),
 }
 
 // ---------------------------------------------------------------------------
@@ -156,6 +158,7 @@ export const casesApi = {
   remove: (id) => requestBase(CASES_BASE, `/${id}/`, { method: 'DELETE' }),
   setStatus: (id, newStatus) =>
     requestBase(CASES_BASE, `/${id}/status/${newStatus}/`, { method: 'POST' }),
+  assign: (id, userId) => requestBase(CASES_BASE, `/${id}/assign/`, { method: 'POST', body: { user_id: userId } }),
   reportUrl: (id) => `${CASES_BASE}/${id}/report/`,
   downloadReport: (id) => downloadFile(`${CASES_BASE}/${id}/report/`, `case-${id}-report.pdf`),
 }
@@ -251,5 +254,7 @@ export const auditApi = {
 // ---------------------------------------------------------------------------
 export const dashboardApi = {
   stats: () => requestBase(DASHBOARD_BASE, '/stats/'),
+  browserCoverage: () => requestBase(DASHBOARD_BASE, '/browser-coverage/'),
+  recoveryOverview: () => requestBase(DASHBOARD_BASE, '/recovery-overview/'),
 }
 

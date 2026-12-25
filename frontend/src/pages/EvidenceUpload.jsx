@@ -206,7 +206,7 @@ export default function EvidenceUpload() {
         <div className="upload-results">
           {results.map((r) => (
             <div key={r.original_filename} className={`upload-result upload-result-${r.status || (r.parse_warning ? 'warning' : 'ok')}`}>
-              <div className="upload-result-name">📄 {r.original_filename}</div>
+              <div className="upload-result-name">{r.original_filename}</div>
               {r.status === 'blocked' ? (
                 <div className="upload-result-detail">{r.detail}</div>
               ) : r.status === 'rejected' ? (
@@ -215,7 +215,7 @@ export default function EvidenceUpload() {
                 <div className="upload-result-detail">
                   Couldn't auto-detect this file's type -- pick one and re-upload it:
                   <div className="upload-result-reclassify">
-                    <select
+                    <select aria-label="Choose type…"
                       value={overrides[r.original_filename] || ''}
                       onChange={(e) => setOverrides((prev) => ({ ...prev, [r.original_filename]: e.target.value }))}
                     >
@@ -248,7 +248,7 @@ export default function EvidenceUpload() {
 
       <form className="auth-card" onSubmit={onSubmit}>
         <div className="field">
-          <label>Files</label>
+          <span className="field-label" id="files-label">Files</span>
           <label
             className={`dropzone ${dragging ? 'drag' : ''}`}
             onDragOver={(e) => {
@@ -265,9 +265,8 @@ export default function EvidenceUpload() {
             <div className="file-chip-list">
               {files.map((f) => (
                 <div className="file-chip" key={fileKey(f)}>
-                  📄 {f.name} · {(f.size / 1024).toFixed(1)} KB
+                  {f.name} · {(f.size / 1024).toFixed(1)} KB
                   <button type="button" className="file-chip-remove" onClick={() => removeFile(fileKey(f))} aria-label={`Remove ${f.name}`}>
-                    ×
                   </button>
                 </div>
               ))}
@@ -276,8 +275,8 @@ export default function EvidenceUpload() {
         </div>
 
         <div className="field">
-          <label>Note (optional, applied to every file in this batch)</label>
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Extracted from device #3, User Profile A" />
+          <label htmlFor="f-note-optional-applied-to-every-file-in-this-batch">Note (optional, applied to every file in this batch)</label>
+          <input id="f-note-optional-applied-to-every-file-in-this-batch" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Extracted from device #3, User Profile A" />
         </div>
 
         <div className="form-actions">

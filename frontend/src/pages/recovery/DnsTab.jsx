@@ -23,18 +23,18 @@ function Entries({ caseId, summary, refreshKey, setSuccess, setError }) {
   return (
     <>
       <div className="toolbar">
-        <input type="search" placeholder="Search name or value…" value={f.q} onChange={set('q')} />
-        <select value={f.type} onChange={set('type')}>
+        <input type="search" placeholder="Search name or value…" aria-label="Search name or value…" value={f.q} onChange={set('q')} />
+        <select aria-label="All types" value={f.type} onChange={set('type')}>
           <option value="">All types</option>
           {TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
-        <select value={f.severity} onChange={set('severity')}>
+        <select aria-label="Any severity" value={f.severity} onChange={set('severity')}>
           <option value="">Any severity</option>
           <option value="alert">Alerts</option>
           <option value="warn">Warnings</option>
           <option value="info">Info</option>
         </select>
-        <select value={f.origin} onChange={set('origin')}>
+        <select aria-label="Any origin" value={f.origin} onChange={set('origin')}>
           <option value="">Any origin</option>
           {Object.entries(ORIGIN).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
@@ -53,7 +53,8 @@ function Entries({ caseId, summary, refreshKey, setSuccess, setError }) {
         </div>
       ) : (
         <>
-          <table className="table">
+          <div className="table-wrap" role="region" aria-label="DNS entries" tabIndex={0}>
+<table className="table">
             <thead><tr><th>Type</th><th>Name</th><th>Value</th><th>Record</th><th>TTL</th><th>Finding</th><th>Origin</th></tr></thead>
             <tbody>
               {data.results.map((r) => {
@@ -76,6 +77,7 @@ function Entries({ caseId, summary, refreshKey, setSuccess, setError }) {
               })}
             </tbody>
           </table>
+</div>
           {pager}
         </>
       )}
@@ -127,7 +129,7 @@ function Domains({ caseId, summary, onLookupDone, setSuccess, setError }) {
     <>
       <p className="muted">Every host mentioned anywhere in this case's data — including hosts that appear <em>only</em> in recovered (deleted) records.</p>
       <div className="toolbar">
-        <input type="search" placeholder="Filter domains…" value={f.q} onChange={(e) => setF((p) => ({ ...p, q: e.target.value }))} />
+        <input type="search" placeholder="Filter domains…" aria-label="Filter domains…" value={f.q} onChange={(e) => setF((p) => ({ ...p, q: e.target.value }))} />
         <label className="check-row" style={{ margin: 0 }}>
           <input type="checkbox" checked={f.only_recovered} onChange={(e) => setF((p) => ({ ...p, only_recovered: e.target.checked }))} />
           <span>Only in recovered data</span>
@@ -143,7 +145,8 @@ function Domains({ caseId, summary, onLookupDone, setSuccess, setError }) {
         <div className="empty-state"><h3>No domains found</h3><p>Upload History, Cookies or Downloads evidence, or run deleted-data recovery.</p></div>
       ) : (
         <>
-          <table className="table">
+          <div className="table-wrap" role="region" aria-label="Domains in this case" tabIndex={0}>
+<table className="table">
             <thead><tr><th /><th>Domain</th><th>Mentions</th><th>Live</th><th>Recovered</th><th>First seen</th><th>Last seen</th><th>Seen in</th></tr></thead>
             <tbody>
               {data.results.map((d) => (
@@ -157,6 +160,7 @@ function Domains({ caseId, summary, onLookupDone, setSuccess, setError }) {
               ))}
             </tbody>
           </table>
+</div>
           {pager}
         </>
       )}
@@ -217,8 +221,8 @@ export default function DnsTab({ caseId, summary, reloadSummary, setSuccess, set
         <button className="btn btn-ghost btn-sm" onClick={clearLookups} disabled={!summary.can_run}>Clear stored lookups</button>
       </div>
       <div className="chip-tabs">
-        <button className={`chip-tab ${view === 'entries' ? 'active' : ''}`} onClick={() => setView('entries')}>Hosts, resolvers &amp; lookups</button>
-        <button className={`chip-tab ${view === 'domains' ? 'active' : ''}`} onClick={() => setView('domains')}>Domains in this case</button>
+        <button className={`chip-tab ${view === 'entries' ? 'active' : ''}`} aria-pressed={view === 'entries'} onClick={() => setView('entries')}>Hosts, resolvers &amp; lookups</button>
+        <button className={`chip-tab ${view === 'domains' ? 'active' : ''}`} aria-pressed={view === 'domains'} onClick={() => setView('domains')}>Domains in this case</button>
       </div>
       {view === 'entries'
         ? <Entries caseId={caseId} summary={summary} refreshKey={tick} setSuccess={setSuccess} setError={setError} />
