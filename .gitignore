@@ -14,6 +14,7 @@ uploads/
 # Dependencies and generated files
 node_modules/
 dist/
+!frontend/dist/
 __pycache__/
 *.pyc
 venv/

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { recoveryApi } from '../../api/client'
 import Banner from '../../components/Banner'
 import { Chip, Conf, ExportButtons, fmtTime, usePagedList } from './common'
@@ -19,7 +19,7 @@ function RunCard({ ev, canRun, running, onRun }) {
     <div className="run-card">
       <div className="run-card-head">
         <div>
-          <strong>{ev.original_filename}</strong>
+          <strong>{ev.original_filename} (#{ev.id})</strong>
           <div className="muted">{ev.evidence_type_display}</div>
         </div>
         <button className="btn btn-primary btn-sm" disabled={!canRun || running} onClick={() => onRun(ev.id)}>
@@ -57,7 +57,9 @@ function RunCard({ ev, canRun, running, onRun }) {
 export default function DeletedTab({ caseId, summary, reloadSummary, setSuccess, setError }) {
   const [running, setRunning] = useState(null) // evidence id | 'all'
   const [tick, setTick] = useState(0)
-  const [f, setF] = useState({ q: '', kind: '', confidence: '', source: '', status: '', evidence: '', sort: '-event_time' })
+  const [params] = useSearchParams()
+  const selected = summary.carvable_evidence.find((e) => String(e.id) === params.get('file'))
+  const [f, setF] = useState({ q: '', kind: '', confidence: '', source: '', status: '', days: params.get('days') === '7' ? '7' : '', evidence: selected ? String(selected.id) : '', sort: '-event_time' })
   const { data, error, pager } = usePagedList(caseId, 'deleted', f, true, tick)
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }))
 
@@ -82,7 +84,9 @@ export default function DeletedTab({ caseId, summary, reloadSummary, setSuccess,
     }
   }
 
-  const ev = summary.carvable_evidence
+  const ev = [...summary.carvable_evidence].sort(
+    (a, b) => Number(b === selected) - Number(a === selected)
+  )
   const counts = summary.counts.deleted
 
   return (
@@ -149,7 +153,14 @@ export default function DeletedTab({ caseId, summary, reloadSummary, setSuccess,
 
       {counts.total > 0 && data && (
         <>
+          <p className="muted">Time filters use browser activity time. Deletion time is unknown. Choose all dates to include undated records.</p>
           <div className="toolbar">
+            <select aria-label="Browser activity time" value={f.days} onChange={set('days')}>
+              <option value="">All dates</option>
+              <option value="1">Last 24 hours</option>
+              <option value="7">Last 7 days</option>
+              <option value="30">Last 30 days</option>
+            </select>
             <input type="search" placeholder="Search URL, path, host, title…" aria-label="Search URL, path, host, title…" value={f.q} onChange={set('q')} />
             <select aria-label="All types" value={f.kind} onChange={set('kind')}>
               <option value="">All types</option>
@@ -169,10 +180,10 @@ export default function DeletedTab({ caseId, summary, reloadSummary, setSuccess,
               <option value="">Found anywhere</option>
               {Object.entries(SOURCE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
-            {data.evidence_options?.length > 1 && (
+            {ev.length > 1 && (
               <select aria-label="All files" value={f.evidence} onChange={set('evidence')}>
                 <option value="">All files</option>
-                {data.evidence_options.map((e) => <option key={e.id} value={e.id}>{e.original_filename}</option>)}
+                {ev.map((e) => <option key={e.id} value={e.id}>{e.original_filename} (#{e.id})</option>)}
               </select>
             )}
             <div className="spacer" />

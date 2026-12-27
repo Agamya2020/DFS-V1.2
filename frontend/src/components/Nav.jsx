@@ -60,6 +60,7 @@ export default function Nav({ open, onToggle, onClose }) {
           <nav className="site-nav" aria-label="Main navigation">
             {authed && link('/dashboard', 'Dashboard', true)}
             {authed && link('/cases', 'Cases')}
+            {authed && link('/deleted-recovery', 'Deleted Data Recovery')}
             {authed && link('/audit', 'Audit Log')}
             {/* {!authed && link('/pricing', 'Pricing') } */}
             {authed && link('/billing', 'My Subscription')}

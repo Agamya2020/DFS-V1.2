@@ -8,6 +8,9 @@ Access rules (same conventions as evidence/api.py):
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
+from django.utils import timezone
 from django.conf import settings
 from django.db.models import Case as DCase, Count, IntegerField, Q, Value, When
 from django.shortcuts import get_object_or_404
@@ -83,6 +86,12 @@ DELETED_SORTS = {"event_time", "kind", "source", "confidence", "primary", "statu
 def deleted_qs(request, case):
     qs = RecoveredRecord.objects.filter(evidence__case=case).select_related("evidence")
     g = request.GET
+    days = g.get("days")
+    if days:
+        if days not in {"1", "7", "30"}:
+            raise ValidationError({"days": "Choose 1, 7 or 30 days."})
+        now = timezone.now()
+        qs = qs.filter(event_time__range=(now - timedelta(days=int(days)), now))
     for f in ("kind", "confidence", "source", "status"):
         if g.get(f):
             qs = qs.filter(**{f: g[f]})

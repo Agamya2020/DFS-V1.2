@@ -28,22 +28,22 @@ class AdminOnlyAccountsTests(TestCase):
             "organization": "O"}, format="json")
         self.assertEqual(r.status_code, 403)
 
-    def test_first_run_signup_creates_admin(self):
+    def test_first_run_signup_is_closed(self):
         r = APIClient().post("/api/accounts/signup/", {
             "username": "first", "email": "f@x.test", "password1": GOOD_PW, "password2": GOOD_PW,
             "organization": "O", "role": "viewer"}, format="json")
-        self.assertEqual(r.status_code, 201)
-        self.assertEqual(User.objects.get(username="first").profile.role, "admin")
+        self.assertEqual(r.status_code, 403)
+        self.assertFalse(User.objects.exists())
 
-    def test_admin_creates_admin_in_same_org(self):
+    def test_admin_creates_examiner_in_same_org(self):
         boss = make_admin()
         c = APIClient(); c.force_authenticate(boss)
         r = c.post("/api/accounts/users/", {
             "username": "newbie", "email": "n@x.test", "password1": GOOD_PW, "password2": GOOD_PW,
-            "first_name": "New", "last_name": "Bie"}, format="json")
+            "role": "admin", "first_name": "New", "last_name": "Bie"}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
         n = User.objects.get(username="newbie").profile
-        self.assertEqual(n.role, "admin")
+        self.assertEqual(n.role, "examiner")
         self.assertEqual(n.org_id, boss.profile.org_id)
         self.assertFalse(n.is_org_owner)
         self.assertEqual(len(c.get("/api/accounts/users/").json()["results"]), 2)
@@ -77,10 +77,33 @@ class AdminOnlyAccountsTests(TestCase):
                                     stored_path="", uploaded_by=boss, note="Auto-detected: Chrome (Default)")
         EvidenceItem.objects.create(case=case, evidence_type="firefox_history", original_filename="places.sqlite",
                                     stored_path="", uploaded_by=boss)
+        item = EvidenceItem.objects.create(case=case, evidence_type="chromium_history", original_filename="History",
+                                           stored_path="", uploaded_by=boss, note="Auto-detected: Vivaldi (Default)")
         c = APIClient(); c.force_authenticate(boss)
         cov = c.get("/api/dashboard/browser-coverage/").json()
         got = {b["name"]: b["collected"] for b in cov["browsers"]}
         self.assertTrue(got["Chrome"]); self.assertTrue(got["Firefox"]); self.assertFalse(got["Edge"])
-        self.assertEqual(cov["collected_count"], 2)
+        self.assertTrue(got["Other"])
+        self.assertEqual(cov["collected_count"], 3)
         rec = c.get("/api/dashboard/recovery-overview/").json()
-        self.assertEqual(rec["eligible_files"], 2); self.assertEqual(rec["files_not_scanned"], 2)
+        self.assertEqual(rec["recent_files"][0]["id"], item.id)
+        self.assertEqual(rec["eligible_files"], 3)
+        self.assertEqual(rec["files_not_scanned"], 3)
+
+    def test_recent_activity(self):
+        from datetime import timedelta
+        from django.test import RequestFactory
+        from django.utils import timezone
+        from recovery.api import deleted_qs
+        from recovery.models import RecoveredRecord, RecoveryRun
+
+        boss = make_admin()
+        case = Case.objects.create(name="C", investigator=boss, organization=boss.profile.org)
+        item = EvidenceItem.objects.create(case=case, evidence_type="chromium_history", original_filename="History",
+                                           stored_path="", uploaded_by=boss)
+        run = RecoveryRun.objects.create(case=case, evidence=item)
+        now = timezone.now()
+        for t in (now, None, now - timedelta(days=8), now + timedelta(days=1)):
+            RecoveredRecord.objects.create(evidence=item, run=run, event_time=t)
+        qs, _ = deleted_qs(RequestFactory().get("/", {"days": "7"}), case)
+        self.assertEqual(qs.get().event_time, now)

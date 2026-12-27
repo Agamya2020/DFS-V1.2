@@ -14,33 +14,15 @@ from auditlog.utils import log_action
 
 from .models import Profile
 from .serializers import (
-    CreateMemberSerializer, LoginSerializer, MemberSerializer, ProfileSerializer, SignupSerializer,
+    CreateMemberSerializer, LoginSerializer, MemberSerializer, ProfileSerializer,
 )
 
 
 class SignupAPI(APIView):
-    """POST /api/accounts/signup/ -- first-run setup only. Creates the very
-    first administrator (and their Organization on the Free plan) on a fresh
-    install. Once any account exists, public sign-up is closed: further
-    accounts are created by an administrator via /api/accounts/users/."""
-
     permission_classes = [permissions.AllowAny]
 
-    @method_decorator(ensure_csrf_cookie)
     def post(self, request):
-        from django.contrib.auth import get_user_model
-
-        if get_user_model().objects.exists():
-            return Response(
-                {"detail": "Public sign-up is closed. Ask an administrator to create your account."},
-                status=403,
-            )
-        serializer = SignupSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        user = serializer.save()
-        login(request, user)
-        log_action(request, "auth.signup", f"New account created: {user.username}")
-        return Response(ProfileSerializer(user.profile).data, status=201)
+        return Response({"detail": "Ask an administrator to create your account."}, status=403)
 
 
 class LoginAPI(APIView):
@@ -118,7 +100,7 @@ class PasswordChangeAPI(APIView):
 class MembersAPI(APIView):
     """GET  /api/accounts/users/ -- members of the caller's organization.
     POST /api/accounts/users/ -- administrator creates another account
-    (always an Administrator, placed in the caller's organization)."""
+    (an examiner, placed in the caller's organization)."""
 
     permission_classes = [permissions.IsAuthenticated]
 
@@ -143,5 +125,5 @@ class MembersAPI(APIView):
         serializer = CreateMemberSerializer(data=request.data, context={"admin_profile": profile})
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
-        log_action(request, "auth.user_create", f"Administrator account created: {user.username}")
+        log_action(request, "auth.user_create", f"Examiner account created: {user.username}")
         return Response(MemberSerializer(user.profile).data, status=201)

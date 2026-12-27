@@ -87,8 +87,7 @@ npm install
 npm run dev                          # Vite on :5173, proxies /api etc. to :8000
 ```
 
-Visit `http://127.0.0.1:5173/` and sign up (creates your organization on the
-Free plan) or sign in. Use **Load Demo Case** from the dashboard to explore
+Run `python manage.py createsuperuser` for initial setup, then sign in at `http://127.0.0.1:5173/`. Use **Load Demo Case** from the dashboard to explore
 every module immediately with synthetic data.
 
 **Single-origin mode (closer to production) -- one process:**
@@ -127,8 +126,7 @@ uploads instead (see `core/permissions.py::can_upload_evidence`).
 
 ## Enterprise / subscription features
 
-Every signup creates a new **Organization** (tenant); the signer-upper is
-its owner/admin. Cases, evidence, and audit-log visibility are all scoped to
+The first administrator owns the organization. Administrators create examiners in **Accounts**. Cases, evidence, and audit-log visibility are all scoped to
 the caller's organization -- no cross-tenant data is ever visible, regardless
 of role.
 
@@ -233,7 +231,7 @@ any static host/CDN at it instead and set `CORS_ALLOWED_ORIGINS`/
 
 | App | Endpoints |
 |---|---|
-| `accounts` | `POST /api/accounts/signup/`, `/login/`, `/logout/`; `GET/PATCH /api/accounts/profile/`; `POST /api/accounts/password-change/` |
+| `accounts` | `POST /api/accounts/users/`, `/login/`, `/logout/`; `GET/PATCH /api/accounts/profile/`; `POST /api/accounts/password-change/` |
 | `billing` | `GET /api/billing/me/`, `/plans/`, `/my/`, `/payments/`; `POST /my/modify/`, `/my/cancel/`, `/my/downgrade-free/`, `/checkout/<plan_key>/<cycle>/`, `/checkout/<payment_id>/verify/`; admin: `GET/PATCH /admin/plans/[<id>/]` |
 | `cases` | `GET/POST /api/cases/` (search `q`, `status`, pagination); `GET/PATCH/DELETE /api/cases/<id>/`; `POST /api/cases/<id>/status/<status>/`; `GET /api/cases/<id>/report/` (PDF) |
 | `evidence` | `POST /api/evidence/case/<case_id>/upload/` (multipart); `GET/DELETE /api/evidence/<id>/`; `POST /api/evidence/<id>/reparse/`; `POST /api/evidence/demo-case/`; `GET /api/evidence/case/<case_id>/table/<history\|login\|cookie\|download\|cache>/` |
@@ -313,7 +311,7 @@ evidence type on upload.
 
 ```
 dfs_web/             Django project settings/urls, spa.py (serves the built React app)
-accounts/             Roles (admin/examiner/viewer), signup/login/profile -- API only (accounts/api.py)
+accounts/             Roles (admin/examiner/viewer), members/login/profile -- API only (accounts/api.py)
 core/                 Parsers, safe-copy/hash utilities, permissions, browser_detect
   core/recovery/        Pure-Python engines: SQLite carver, browser-state parsers, LZ4/mozLz4 reader
   core/dnsintel/        Pure-Python DNS engines: hosts/resolver/cache parsers, lookups, domain utils

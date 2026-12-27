@@ -73,9 +73,9 @@ def _browser_of(item):
     type tells us the family (Firefox / Safari are unambiguous, Chromium
     files could be any Chromium browser)."""
     note = item["note"] or ""
-    for name in KNOWN_BROWSERS:
-        if note.startswith(f"Auto-detected: {name} ("):
-            return name
+    if note.startswith("Auto-detected: ") and " (" in note:
+        name = note.removeprefix("Auto-detected: ").split(" (", 1)[0]
+        return name if name in KNOWN_BROWSERS else "Other"
     etype = item["evidence_type"]
     if etype.startswith("firefox_"):
         return "Firefox"
@@ -100,11 +100,15 @@ class BrowserCoverageAPI(APIView):
         cases_qs = visible_cases_qs(request.user, Case.objects.all())
         items = EvidenceItem.objects.filter(case__in=cases_qs).values("evidence_type", "note", "case_id")
 
+        unidentified_count = 0
         per_browser = {}
         for it in items:
             b = _browser_of(it)
             if not b:
                 continue
+            if b == "Chromium (browser not identified)":
+                unidentified_count += 1
+                b = "Other"
             d = per_browser.setdefault(b, {"files": 0, "cases": set()})
             d["files"] += 1
             d["cases"].add(it["case_id"])
@@ -115,10 +119,11 @@ class BrowserCoverageAPI(APIView):
             from core.browser_detect import detect_all
             installed = {}
             for prof in detect_all():
-                installed[prof.browser] = installed.get(prof.browser, 0) + 1
+                name = prof.browser if prof.browser in KNOWN_BROWSERS else "Other"
+                installed[name] = installed.get(name, 0) + 1
 
         browsers = []
-        for name in KNOWN_BROWSERS:
+        for name in [*KNOWN_BROWSERS, "Other"]:
             d = per_browser.get(name)
             browsers.append({
                 "name": name,
@@ -128,18 +133,17 @@ class BrowserCoverageAPI(APIView):
                 "installed": (name in installed) if installed is not None else None,
                 "profiles": installed.get(name, 0) if installed is not None else None,
             })
-        unidentified = per_browser.get("Chromium (browser not identified)")
 
         collected = [b["name"] for b in browsers if b["collected"]]
         pending = [b["name"] for b in browsers if b["installed"] and not b["collected"]]
         return Response({
             "browsers": browsers,
             "collected_count": len(collected),
-            "total_known": len(KNOWN_BROWSERS),
+            "total_known": len(browsers),
             "local_scan_enabled": local_scan,
             "installed_count": sum(1 for b in browsers if b["installed"]) if installed is not None else None,
             "pending": pending,
-            "unidentified_chromium_files": unidentified["files"] if unidentified else 0,
+            "unidentified_chromium_files": unidentified_count,
         })
 
 
@@ -153,12 +157,10 @@ class RecoveryOverviewAPI(APIView):
 
     permission_classes = [permissions.IsAuthenticated]
 
-    CARVABLE = ("chromium_history", "chromium_logins", "chromium_cookies", "chromium_downloads",
-                "firefox_history", "firefox_logins", "firefox_cookies")
-
     def get(self, request):
         from billing.access import has_feature, is_org_read_only
         from recovery.models import RecoveredRecord, RecoveryRun
+        from recovery.services import CARVABLE_TYPES
 
         org = org_of(request.user)
         cases_qs = visible_cases_qs(request.user, Case.objects.all())
@@ -167,7 +169,7 @@ class RecoveryOverviewAPI(APIView):
         by_kind = {r["kind"]: r["n"] for r in records.values("kind").annotate(n=Count("id"))}
         by_conf = {r["confidence"]: r["n"] for r in records.values("confidence").annotate(n=Count("id"))}
 
-        eligible = EvidenceItem.objects.filter(case__in=cases_qs, evidence_type__in=self.CARVABLE)
+        eligible = EvidenceItem.objects.filter(case__in=cases_qs, evidence_type__in=CARVABLE_TYPES)
         run_ids = set(RecoveryRun.objects.filter(case__in=cases_qs).values_list("evidence_id", flat=True))
         not_run = eligible.exclude(id__in=run_ids).select_related("case").order_by("-uploaded_at")[:5]
 
@@ -188,6 +190,12 @@ class RecoveryOverviewAPI(APIView):
             "top_cases": [
                 {"id": c["evidence__case_id"], "case_number": c["evidence__case__case_number"],
                  "name": c["evidence__case__name"], "records": c["n"]} for c in cases_with
+            ],
+            "recent_files": [
+                {"id": e.id, "filename": e.original_filename, "case_id": e.case_id,
+                 "case_number": e.case.case_number, "case_name": e.case.name,
+                 "uploaded_at": e.uploaded_at, "scanned": e.id in run_ids}
+                for e in eligible.select_related("case").order_by("-uploaded_at", "-id")[:20]
             ],
             "next_to_scan": [
                 {"evidence_id": e.id, "filename": e.original_filename, "case_id": e.case_id,

@@ -56,8 +56,7 @@ export default function Accounts() {
       <div className="page-head">
         <h1>Accounts</h1>
         <p className="page-sub">
-          Create accounts for people in your organization. Every account is an Administrator, and only
-          administrators can create accounts.
+          Create accounts for people in your organization. Only administrators can create accounts.
         </p>
       </div>
 
@@ -120,7 +119,7 @@ export default function Accounts() {
                 )}
               </div>
             </div>
-            <div className="field-hint">Role: Administrator. The new user can change their password from Profile.</div>
+            <div className="field-hint">Role: Examiner. The new user can change their password from Profile.</div>
             <div className="form-actions">
               <button className="btn btn-primary" type="submit" disabled={busy || mismatch}>
                 {busy ? 'Creating…' : 'Create account'}

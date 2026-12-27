@@ -143,7 +143,7 @@ export function BrowserCoverage() {
         <div className="card-title">Browser data coverage</div>
         {data && (
           <span className="coverage-count">
-            {data.collected_count} of {data.total_known} browsers collected
+            {data.collected_count} of {data.total_known} browser groups collected
           </span>
         )}
       </div>
@@ -167,6 +167,7 @@ export function BrowserCoverage() {
                   <span className="coverage-name">{b.name}</span>
                   <span className="coverage-detail">
                     {b.collected && `${b.files} file${b.files === 1 ? '' : 's'} · ${b.cases} case${b.cases === 1 ? '' : 's'}`}
+                    {b.name === 'Other' && !b.collected && !b.installed && 'Unlisted browsers and unidentified Chromium files'}
                     {!b.collected && b.installed && `${b.profiles} profile${b.profiles === 1 ? '' : 's'} found on this computer`}
                   </span>
                   <span className={`chip chip-${kind}`}>{state}</span>
@@ -178,7 +179,7 @@ export function BrowserCoverage() {
             <p className="muted">
               {data.unidentified_chromium_files} Chromium-format file{data.unidentified_chromium_files === 1 ? '' : 's'} were
               uploaded without a browser name (Chrome, Edge, Brave and Opera share the format), so they are not
-              counted against a specific browser.
+              attributed to a specific browser. They appear under Other.
             </p>
           )}
           {data.local_scan_enabled ? (
@@ -205,7 +206,7 @@ export function BrowserCoverage() {
 /* ------------------------------------------------------------------ */
 /* Deleted-history recovery                                            */
 /* ------------------------------------------------------------------ */
-export function RecoveryOverview() {
+export function RecoveryOverview({ children }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
 
@@ -216,7 +217,8 @@ export function RecoveryOverview() {
   return (
     <div className="card">
       <div className="card-head">
-        <div className="card-title">Deleted history recovery</div>
+        <div className="card-title">Recovery overview</div>
+        {!children && <Link to="/deleted-recovery">Open recovery</Link>}
       </div>
       <p className="recovery-answer">
         <strong>Can deleted browser history be recovered?</strong> Often partly, yes. A browser keeps history in a
@@ -230,6 +232,7 @@ export function RecoveryOverview() {
       )}
       {data && (
         <>
+          {children?.(data)}
           <div className="mini-stats">
             <div>
               <div className="mini-value">{data.total_recovered}</div>

@@ -132,7 +132,7 @@ export const api = {
 // Accounts (auth + profile)
 // ---------------------------------------------------------------------------
 export const accountsApi = {
-  signup: (payload) => requestBase(ACCOUNTS_BASE, '/signup/', { method: 'POST', body: payload }),
+
   login: (username, password) =>
     requestBase(ACCOUNTS_BASE, '/login/', { method: 'POST', body: { username, password } }),
   logout: () => requestBase(ACCOUNTS_BASE, '/logout/', { method: 'POST' }),

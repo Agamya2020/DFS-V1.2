@@ -3004,6 +3004,7 @@ textarea {
 }
 
 .site-header .site-nav {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -3137,6 +3138,18 @@ textarea {
 
 /* Responsive navigation */
 @media (max-width: 1100px) {
+  .site-header .menu-toggle { display: inline-flex; }
+  .site-header .site-menu { display: none; }
+  .site-header .site-menu.is-open {
+    display: flex;
+    flex: 1 0 100%;
+    max-height: 75vh;
+    overflow-y: auto;
+    align-items: stretch;
+  }
+  .site-header .site-nav { flex: none; }
+  .site-header .header-account { flex-wrap: wrap; justify-content: center; }
+
   .site-header-inner {
     gap: 12px;
     width: calc(100% - 32px);

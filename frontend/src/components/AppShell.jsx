@@ -5,7 +5,7 @@ import BackButton from './BackButton'
 import Nav from './Nav'
 
 // Home-base screens need no Back control.
-const NO_BACK_PATHS = new Set(['/', '/dashboard', '/login', '/signup'])
+const NO_BACK_PATHS = new Set(['/', '/dashboard', '/login'])
 
 /** Page chrome: header navigation, contextual Back row, routed content. */
 export default function AppShell({ children }) {

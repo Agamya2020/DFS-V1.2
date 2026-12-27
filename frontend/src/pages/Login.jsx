@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { accountsApi } from '../api/client'
 import { useAuth } from '../api/AuthContext'
 import Banner from '../components/Banner'
@@ -120,8 +120,7 @@ export default function Login() {
           <div className="support-block">
             <h3>Setting up a new installation?</h3>
             <p>
-              On a fresh install with no accounts yet, <Link to="/signup">create the first administrator</Link>. This
-              option closes as soon as an account exists.
+              The server operator can create the first administrator with <code>python manage.py createsuperuser</code>.
             </p>
           </div>
         </div>

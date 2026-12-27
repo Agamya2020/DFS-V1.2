@@ -79,16 +79,10 @@ class RecoveryEndToEnd(TestCase):
         call_command("seed_plans", verbosity=0)
 
     def _user(self, name, plan="pro"):
-        # Public sign-up is closed once accounts exist, so build the
-        # account (with its own org) through the same serializer directly.
-        from accounts.serializers import SignupSerializer
-        ser = SignupSerializer(data={
-            "username": name, "email": f"{name}@example.com", "password1": "Str0ng-Pass-123!",
-            "password2": "Str0ng-Pass-123!", "organization": f"{name} org"})
-        ser.is_valid(raise_exception=True)
-        u = ser.save()
+        from accounts.tests import make_admin
+        u = make_admin(name)
         c = APIClient()
-        c.post("/api/accounts/login/", {"username": name, "password": "Str0ng-Pass-123!"}, format="json")
+        c.force_login(u)
         org = u.profile.org
         org.plan = Plan.objects.get(key=plan)
         org.save()

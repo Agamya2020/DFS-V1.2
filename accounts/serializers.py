@@ -33,55 +33,6 @@ class ProfileSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
-class SignupSerializer(serializers.Serializer):
-    username = serializers.CharField(max_length=150)
-    email = serializers.EmailField()
-    password1 = serializers.CharField(write_only=True)
-    password2 = serializers.CharField(write_only=True)
-    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
-    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
-    organization = serializers.CharField(max_length=150)
-    badge_id = serializers.CharField(max_length=64, required=False, allow_blank=True)
-
-    def validate_username(self, value):
-        if User.objects.filter(username=value).exists():
-            raise serializers.ValidationError("That username is already taken.")
-        return value
-
-    def validate(self, attrs):
-        from django.contrib.auth.password_validation import validate_password
-
-        if attrs["password1"] != attrs["password2"]:
-            raise serializers.ValidationError({"password2": "Passwords don't match."})
-        validate_password(attrs["password1"])
-        return attrs
-
-    def create(self, validated_data):
-        from billing.access import free_plan
-        from billing.models import Organization
-
-        user = User.objects.create_user(
-            username=validated_data["username"],
-            email=validated_data["email"],
-            password=validated_data["password1"],
-            first_name=validated_data.get("first_name", ""),
-            last_name=validated_data.get("last_name", ""),
-        )
-        org = Organization.objects.create(
-            name=validated_data["organization"] or f"{user.username}'s organization",
-            owner=user,
-            plan=free_plan(),
-        )
-        profile = user.profile
-        profile.organization = validated_data["organization"]
-        profile.badge_id = validated_data.get("badge_id", "")
-        profile.role = Profile.Role.ADMIN  # the suite has a single role: Administrator
-        profile.org = org
-        profile.is_org_owner = True
-        profile.save()
-        return user
-
-
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField()
     password = serializers.CharField(write_only=True)
@@ -105,7 +56,7 @@ class MemberSerializer(serializers.ModelSerializer):
 
 
 class CreateMemberSerializer(serializers.Serializer):
-    """Administrator-created account. Always an Administrator inside the
+    """Administrator-created account. An examiner inside the
     creating administrator's own organization."""
     username = serializers.CharField(max_length=150)
     email = serializers.EmailField()
@@ -138,7 +89,7 @@ class CreateMemberSerializer(serializers.Serializer):
             last_name=validated_data.get("last_name", ""),
         )
         profile = user.profile
-        profile.role = Profile.Role.ADMIN
+        profile.role = Profile.Role.EXAMINER
         profile.org = admin_profile.org
         profile.organization = admin_profile.organization
         profile.badge_id = validated_data.get("badge_id", "")

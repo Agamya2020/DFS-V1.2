@@ -5,7 +5,7 @@ import AppShell from './components/AppShell'
 import { RequireAuth, RequireAdmin, RequireOrgAdmin } from './components/Guard'
 
 import Login from './pages/Login'
-import Signup from './pages/Signup'
+import DeletedRecovery from './pages/DeletedRecovery'
 import Pricing from './pages/Pricing'
 import Checkout from './pages/Checkout'
 import BillingDashboard from './pages/Dashboard'
@@ -37,7 +37,7 @@ export default function App() {
             <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
-            <Route path="/signup" element={<Signup />} />
+            <Route path="/deleted-recovery" element={<RequireAuth><DeletedRecovery /></RequireAuth>} />
             <Route path="/pricing" element={<Pricing />} />
 
             <Route

@@ -11,12 +11,9 @@ def ensure_profile(sender, instance, created, **kwargs):
     `createsuperuser` included -- so role checks never hit a DoesNotExist."""
     if created:
         profile, _ = Profile.objects.get_or_create(user=instance, defaults={
-            "role": Profile.Role.ADMIN  # single-role suite: every account is an Administrator
+            "role": Profile.Role.ADMIN if instance.is_superuser else Profile.Role.EXAMINER
         })
-        # `createsuperuser` accounts bypass the signup form (and therefore
-        # SignUpForm's Organization-creation step), so give them their own
-        # organization here on the top plan -- otherwise every org-scoped
-        # view would show them nothing.
+        # Bootstrap the first organization through createsuperuser.
         if instance.is_superuser and not profile.org_id:
             from billing.access import free_plan
             from billing.models import Organization, Plan
