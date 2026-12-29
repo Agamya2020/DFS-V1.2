@@ -18,8 +18,7 @@ end up in one of four places, each of which this module inspects:
                  between the cell-pointer array and the cell-content area.
   wal            Older/newer page images inside the -wal file that have
                  not been checkpointed into the main database yet.
-  wal_stale      Frames left behind in the -wal file from an earlier WAL
-                 generation (salts no longer match the WAL header).
+  journal        Checksum-valid rollback pre-images (older versions).
 
 Everything found is validated against the live table schema and strict
 plausibility checks (URL scheme, timestamp range, ...) so random bytes
@@ -34,11 +33,8 @@ don't turn into fake evidence, and every result carries a confidence:
           column) and rebuilt on an assumption about the schema --
           treat as a lead to verify, not as proof
 
-Limitations (also surfaced to the examiner): nothing is recoverable if
-secure_delete was on, after VACUUM, or once pages were overwritten by
-later inserts; records whose payload spilled to overflow pages are
-skipped; Safari's split history schema and UTF-16 databases are not
-supported; WAL frame checksums are not verified.
+Overwritten bytes cannot be reconstructed. History overflow chains require
+an intact cell and a consistent page source. Safari split tables are unsupported.
 
 Privacy: only the columns listed in KNOWN_TABLES[...]["wanted"] are ever
 decoded. password_value / value / encrypted_value are not in any list.
@@ -46,11 +42,13 @@ decoded. password_value / value / encrypted_value are not in any list.
 from __future__ import annotations
 
 import re
+import tempfile
+from contextlib import ExitStack, closing
 import sqlite3
 import struct
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -116,7 +114,7 @@ def _range_us(epoch, start_year, end_dt):
 
 
 def _ranges():
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     soon = now + timedelta(days=2 * 365)
     far = datetime(2200, 1, 1)
     return {
@@ -177,6 +175,8 @@ class TableSpec:
     rowid_alias_first: bool
     col_class: list = field(default_factory=list)   # per column: null/int/real/text/any
 
+    encoding: str = "utf-8"
+
     @property
     def hdr_cap(self):
         return min(self.ncols * 9 + 2, 400)
@@ -208,7 +208,8 @@ def _validate(spec: TableSpec, v: dict, rng, strict: bool) -> bool:
     if t == "urls":
         if not (_is_url(v.get("url")) and (v.get("title") is None or _printable(v["title"], 2000))):
             return False
-        if not (isinstance(v.get("visit_count"), int) and 0 <= v["visit_count"] < 10_000_000):
+        if "visit_count" in spec.wanted and not (isinstance(v.get("visit_count"), int)
+                                                  and 0 <= v["visit_count"] < 10_000_000):
             return False
         return _in(v.get("last_visit_time"), rng["chrome"], allow_zero=not strict)
     if t == "moz_places":
@@ -374,7 +375,7 @@ def _affinity_class(decl, rowid_alias):
     return "any"
 
 
-def _decode(t, data):
+def _decode(t, data, encoding="utf-8"):
     if t == 0:
         return None
     if 1 <= t <= 6:
@@ -387,7 +388,7 @@ def _decode(t, data):
         return 1
     if t % 2 == 0:
         return bytes(data)
-    return bytes(data).decode("utf-8")
+    return bytes(data).decode(encoding)
 
 
 def _decode_wanted(buf, body_start, limit, serials, spec):
@@ -401,7 +402,7 @@ def _decode_wanted(buf, body_start, limit, serials, spec):
             if sz < 0 or pos + sz > limit:
                 return None
             if idx in want:
-                out[want[idx]] = _decode(t, buf[pos:pos + sz])
+                out[want[idx]] = _decode(t, buf[pos:pos + sz], spec.encoding)
             pos += sz
     except (UnicodeDecodeError, struct.error, ValueError):
         return None
@@ -521,7 +522,7 @@ class CarvedRecord:
     exact: tuple = ()
     live_cell: bool = False  # came from a page's cell-pointer array (a row live in that page image)
     origin: str = ""       # wal: "final" (latest committed image) | "older"
-    pinned: bool = False   # True = deleted-in-WAL: still live in the main file by construction
+    pinned: bool = False   # A committed row missing from the latest WAL view
 
 
 @dataclass
@@ -584,27 +585,31 @@ def _walk_freelist(fh, hdr, npages):
 
 def build_specs(conn) -> list:
     specs = []
-    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    encoding = conn.execute("PRAGMA encoding").fetchone()[0]
+    tables = {r[1].lower() for r in conn.execute("PRAGMA main.table_list")
+              if r[2] == "table" and not r[4]}
     for name, meta in KNOWN_TABLES.items():
         if name not in tables:
             continue
-        info = conn.execute(f'PRAGMA table_info("{name}")').fetchall()
-        cols = [r[1] for r in info]
-        if not all(c in cols for c in meta["required"]):
+        info = conn.execute(f'PRAGMA table_xinfo("{name}")').fetchall()
+        if any(r[6] for r in info):
             continue
-        wanted = {c: cols.index(c) for c in meta["wanted"] if c in cols}
+        cols = [r[1].lower() for r in info]
+        if not all(c.lower() in cols for c in meta["required"]):
+            continue
+        wanted = {c: cols.index(c.lower()) for c in meta["wanted"] if c.lower() in cols}
         first = info[0] if info else None
         rowid_alias = bool(first and first[5] == 1 and (first[2] or "").upper() == "INTEGER"
                            and sum(1 for r in info if r[5]) == 1)
-        min_cols = max(cols.index(c) for c in meta["required"]) + 1
+        min_cols = max(cols.index(c.lower()) for c in meta["required"]) + 1
         classes = [_affinity_class(r[2], rowid_alias and i == 0) for i, r in enumerate(info)]
         specs.append(TableSpec(name, meta["kind"], meta["browser"], cols, wanted,
-                               len(cols), min_cols, rowid_alias, classes))
+                               len(cols), min_cols, rowid_alias, classes, encoding))
     return specs
 
 
 def _load_live(conn, specs):
-    """Keys of rows present in the live (main-file) tables."""
+    """Index the complete checkpoint or committed view before classifying candidates."""
     live = {}
     for spec in specs:
         cols = ", ".join(f'"{c}"' for c in spec.wanted)
@@ -617,10 +622,16 @@ def _load_live(conn, specs):
                                              for k, v in vals.items()})
                 except (KeyError, TypeError):
                     continue
+                if spec.kind == "history" and not isinstance(vals["url"], str):
+                    if vals["url"] is None:
+                        continue
+                    raise CarveError("Unreadable URL in live history comparison.")
+                if len(exact) >= 1_000_000:
+                    raise CarveError("Live comparison exceeds one million keys per table.")
                 exact.add(norm["exact"])
                 ident.add(norm["ident"])
-        except sqlite3.Error:
-            pass
+        except sqlite3.Error as exc:
+            raise CarveError(f"Incomplete live comparison for {spec.table}: {exc}") from exc
         live[spec.table] = (exact, ident)
     return live
 
@@ -638,6 +649,9 @@ class _Ctx:
         self.found = []          # CarvedRecord
         self.candidates = 0
         self.origin = ""
+        self.overflow_reader = None
+        self.overflow_cells = 0
+        self.overflow_skipped = 0
 
     def budget_ok(self):
         if self.truncated:
@@ -653,6 +667,9 @@ class _Ctx:
         try:
             norm = _normalize(spec, vals)
         except (KeyError, TypeError):
+            return False
+        if self.candidates >= 100_000:
+            self.truncated = True
             return False
         self.candidates += 1
         self.found.append(CarvedRecord(
@@ -740,6 +757,51 @@ def _page_layout(page, hdr_off, usable):
     return dict(first_free=first_free, ncells=ncells, content=content, ptr_end=ptr_end)
 
 
+def _overflow_record(page, ptr, pgno, ctx):
+    """Assemble one complete table-leaf payload using SQLite file format section 1.6."""
+    u = ctx.usable
+    first = _varint(page, ptr, u)
+    if not first or first[0] <= ctx.max_local:
+        return None
+    size, n = first
+    second = _varint(page, ptr + n, u)
+    if not second or size > 128 * 1024 or ctx.overflow_reader is None:
+        return None
+    rowid, m = second
+    minimum = (u - 12) * 32 // 255 - 23
+    local = minimum + (size - minimum) % (u - 4)
+    if local > ctx.max_local:
+        local = minimum
+    start = ptr + n + m
+    end = start + local
+    if end + 4 > u:
+        return None
+    payload = bytearray(page[start:end])
+    nxt = int.from_bytes(page[end:end + 4], "big")
+    seen = {pgno}
+    while len(payload) < size:
+        if nxt < 2 or nxt in seen:
+            return None
+        seen.add(nxt)
+        ctx.scanned += u
+        if not ctx.budget_ok():
+            return None
+        data = ctx.overflow_reader(nxt)
+        if len(data) < u:
+            return None
+        payload.extend(data[4:min(u, 4 + size - len(payload))])
+        nxt = int.from_bytes(data[:4], "big")
+    if nxt:
+        return None
+    for spec in ctx.specs:
+        if spec.kind != "history":
+            continue
+        rec = _parse_record(payload, 0, size, spec)
+        if rec and rec[1] + rec[2] == size and _validate(spec, rec[0], ctx.rng, False):
+            return spec, rec[0], rowid if rowid < 2**63 else rowid - 2**64, ptr
+    return None
+
+
 def _page_cells(page, pgno, ctx: _Ctx, layout):
     """Complete, integrity-checked cells reachable through the pointer array."""
     hdr_off = 100 if pgno == 1 else 0
@@ -748,9 +810,19 @@ def _page_cells(page, pgno, ctx: _Ctx, layout):
         (ptr,) = struct.unpack(">H", page[base + 2 * k: base + 2 * k + 2])
         if not (layout["content"] <= ptr < ctx.usable):
             continue
+        first = _varint(page, ptr, ctx.usable)
+        if first and first[0] > ctx.max_local:
+            if any(s.kind == "history" for s in ctx.specs):
+                record = _overflow_record(page, ptr, pgno, ctx)
+                if record:
+                    ctx.overflow_cells += 1
+                    yield record
+                else:
+                    ctx.overflow_skipped += 1
+            continue
         for spec in ctx.specs:
             cell = _parse_cell(page, ptr, ctx.usable, spec, ctx.max_local)
-            if cell:
+            if cell and _validate(spec, cell[0], ctx.rng, False):
                 yield spec, cell[0], cell[1], ptr
                 break
 
@@ -775,34 +847,85 @@ def _process_page(page, pgno, ctx: _Ctx, source, *, parse_cells: bool, whole_pag
         _scan_region(page, lo, hi, ctx, source, pgno)
 
 
-def _index_wal(wal_path, warnings):
-    """Read only the 24-byte frame headers. -> (page_size, frames) where each
-    frame is (file_offset_of_page, pgno, salts_match, db_size_if_commit_else_0)."""
+def _wal_sum(data, endian, state=(0, 0)):
+    a, b = state
+    for x, y in struct.iter_unpack(endian + "II", data):
+        a = (a + x + b) & 0xffffffff
+        b = (b + y + a) & 0xffffffff
+    return a, b
+
+
+def _index_wal(wal_path, warnings, deadline=None):
+    """Stop at the first broken link. Earlier generations have no trusted seed."""
     frames = []
     with open(wal_path, "rb") as fh:
         head = fh.read(32)
-        if len(head) < 32:
-            return 0, frames
-        magic, _ver, ps, _ck, s1, s2 = struct.unpack(">IIIIII", head[:24])
-        if magic not in WAL_MAGICS:
-            warnings.append("The -wal file has an unrecognised header and was skipped.")
-            return 0, frames
-        if ps < 512 or ps > 65536 or ps & (ps - 1):
-            warnings.append("The -wal file reports an invalid page size and was skipped.")
-            return 0, frames
-        pos = 32
-        while True:
-            fh.seek(pos)
-            fhdr = fh.read(24)
-            if len(fhdr) < 24:
+        if len(head) != 32:
+            warnings.append("Incomplete WAL header.")
+            return 0, []
+        magic, ver, ps, _, s1, s2, a, b = struct.unpack(">8I", head)
+        if magic not in WAL_MAGICS or ver != 3007000 or not 512 <= ps <= 65536 or ps & (ps - 1):
+            warnings.append("Unsupported WAL header.")
+            return 0, []
+        endian = ">" if magic & 1 else "<"
+        state = _wal_sum(head[:24], endian)
+        if state != (a, b):
+            warnings.append("WAL header checksum mismatch. WAL excluded.")
+            return 0, []
+        while header := fh.read(24):
+            if deadline is not None and time.monotonic() > deadline:
+                raise CarveError("WAL validation exceeded the scan deadline.")
+            off = fh.tell()
+            if off > 256 * 1024**2:
+                warnings.append("WAL scan limited to 256 MiB.")
                 break
-            if pos + 24 + ps > fh.seek(0, 2):
+            data = fh.read(ps)
+            if len(header) != 24 or len(data) != ps:
+                warnings.append("Truncated WAL frame excluded.")
                 break
-            pgno, commit, f1, f2 = struct.unpack(">IIII", fhdr[:16])
-            if pgno:
-                frames.append((pos + 24, pgno, f1 == s1 and f2 == s2, commit))
-            pos += 24 + ps
+            page, commit, x, y, a, b = struct.unpack(">6I", header)
+            if (x, y) != (s1, s2):
+                warnings.append("Stale WAL tail excluded. Its original checksum seed is unavailable.")
+                break
+            state = _wal_sum(header[:8] + data, endian, state)
+            if not 1 <= page <= 0xfffffffe or state != (a, b):
+                warnings.append("WAL frame checksum or page number invalid. Remaining frames excluded.")
+                break
+            frames.append((off, page, True, commit))
     return ps, frames
+
+
+def _journal_pages(path, ps, warnings):
+    """SQLite rollback journal sectors with complete, checksum-valid pre-images."""
+    with open(path, "rb") as src:
+        size = src.seek(0, 2)
+        pos = 0
+        while pos < size:
+            src.seek(pos)
+            header = src.read(28)
+            if len(header) != 28 or header[:8] != bytes.fromhex("d9d505f920a163d7"):
+                warnings.append("Invalid or cleared rollback header. Remaining bytes excluded.")
+                return
+            count, nonce, pages, sector, block = struct.unpack(">5I", header[8:])
+            if block != ps or sector < 32 or sector > 65536 or sector & (sector - 1) or count == 0:
+                warnings.append("Unsupported or incomplete rollback journal.")
+                return
+            src.seek(pos + sector)
+            if count == 0xffffffff:
+                count = max(0, (size - src.tell()) // (ps + 8))
+            for _ in range(count):
+                raw = src.read(ps + 8)
+                if len(raw) != ps + 8:
+                    warnings.append("Truncated rollback journal.")
+                    return
+                pg = int.from_bytes(raw[:4], "big")
+                data = raw[4:-4]
+                checksum = (nonce + sum(data[ps-200:0:-200])) & 0xffffffff
+                if not 1 <= pg <= pages or checksum != int.from_bytes(raw[-4:], "big"):
+                    warnings.append("Invalid rollback page or checksum. Remaining pages excluded.")
+                    return
+                yield pg, data
+            pos = ((src.tell() + sector - 1) // sector) * sector
 
 
 def _read_at(path, offset, size):
@@ -814,11 +937,59 @@ def _read_at(path, offset, size):
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
-def carve_database(db_path, wal_path=None, *, max_scan_bytes=64 * 1024 * 1024,
+def _comparison(path, deadline, stats):
+    uri = path.resolve().as_uri() + "?mode=ro&immutable=1"
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
+        conn.execute("PRAGMA trusted_schema=OFF")
+        conn.execute("PRAGMA query_only=ON")
+        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 16 * 1024**2)
+        conn.set_progress_handler(lambda: time.monotonic() > deadline, 1000)
+        specs = build_specs(conn)
+        stats.pop("chromium_version", None)
+        stats["encoding"] = conn.execute("PRAGMA encoding").fetchone()[0]
+        stats["user_version"] = conn.execute("PRAGMA user_version").fetchone()[0]
+        stats["history_columns"] = {s.table: s.columns for s in specs if s.kind == "history"}
+        if "urls" in stats["history_columns"] and conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta' AND rootpage>0").fetchone():
+            fields = {r[1] for r in conn.execute("PRAGMA table_info(meta)")}
+            if {"key", "value"} <= fields:
+                row = conn.execute("SELECT value FROM meta WHERE key='version' LIMIT 1").fetchone()
+                if row and str(row[0]).isascii() and str(row[0]).isdigit() and len(str(row[0])) <= 9:
+                    stats["chromium_version"] = int(row[0])
+        return specs, _load_live(conn, specs)
+
+
+def _snapshot(base, wal, pages, size, ps, target, deadline):
+    """Write exactly the last committed image. Never let SQLite replay evidence in place."""
+    if size > base.stat().st_size // ps + len(pages) or size * ps > 4 * 1024**3:
+        raise CarveError("Impossible or oversized WAL commit size.")
+    with base.open("rb") as db, open(wal, "rb") as log, target.open("xb") as dst:
+        for pg in range(1, size + 1):
+            if time.monotonic() > deadline:
+                raise CarveError("Time limit reached while building the committed WAL view.")
+            if pg in pages:
+                log.seek(pages[pg])
+                data = log.read(ps)
+            else:
+                db.seek((pg - 1) * ps)
+                data = db.read(ps)
+            if len(data) != ps:
+                raise CarveError("Incomplete committed WAL view.")
+            dst.write(data)
+
+
+def carve_database(db_path, wal_path=None, *, journal_path=None, max_scan_bytes=64 * 1024 * 1024,
                    max_seconds=180.0) -> CarveResult:
-    """Carve deleted/old records out of `db_path` (a safe working COPY) and,
-    if given, its `-wal` companion."""
-    db_path = Path(db_path)
+    with ExitStack() as stack:
+        try:
+            return _carve(stack, Path(db_path), wal_path, journal_path, max_scan_bytes,
+                          time.monotonic() + max_seconds)
+        except (OSError, sqlite3.Error) as exc:
+            raise CarveError(f"Cannot verify SQLite evidence ({exc}).") from exc
+
+
+def _carve(stack, db_path, wal_path, journal_path, max_scan_bytes, deadline):
+    """Compare working copies against the latest verified committed image."""
     res = CarveResult()
     stats = dict(pages_total=0, freelist_pages=0, live_leaf_pages_scanned=0,
                  wal_frames_valid=0, wal_frames_stale=0, wal_final_pages=0,
@@ -831,25 +1002,54 @@ def carve_database(db_path, wal_path=None, *, max_scan_bytes=64 * 1024 * 1024,
         raise CarveError(f"Can't open database copy: {exc}") from exc
     with fh:
         hdr = _read_header(fh)
-        if hdr["encoding"] not in (0, 1):
-            res.warnings.append("Database text encoding is UTF-16; carving supports UTF-8 only.")
-            res.stats = stats
-            return res
-        fh.seek(0, 2)
         ps = hdr["page_size"]
-        npages = fh.tell() // ps
-        stats["pages_total"] = npages
         usable = ps - hdr["reserved"]
-
-        try:
-            conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro&immutable=1", uri=True)
-            try:
-                specs = build_specs(conn)
-                live = _load_live(conn, specs)
-            finally:
-                conn.close()
-        except sqlite3.Error as exc:
-            raise CarveError(f"Can't read the database schema ({exc}).") from exc
+        npages, tail = divmod(db_path.stat().st_size, ps)
+        size = npages
+        if usable < 480 or tail or not npages or hdr["encoding"] not in (0, 1, 2, 3):
+            raise CarveError("Invalid SQLite geometry, encoding or incomplete database page.")
+        stats["pages_total"] = npages
+        frames, final = [], {}
+        last_commit = -1
+        if wal_path and Path(wal_path).stat().st_size:
+            wps, frames = _index_wal(wal_path, res.warnings, deadline)
+            if frames and wps != ps:
+                raise CarveError("WAL and database page sizes differ.")
+            stats["wal_frames_valid"] = len(frames)
+            stats["wal_frames_excluded"] = max(
+                0, (Path(wal_path).stat().st_size - 32) // (ps + 24) - len(frames))
+            if any("Stale WAL" in warning for warning in res.warnings):
+                stats["wal_frames_stale"] = stats["wal_frames_excluded"]
+            last_commit = max((i for i, frame in enumerate(frames) if frame[3]), default=-1)
+            if last_commit + 1 < len(frames):
+                res.warnings.append("Excluded uncommitted WAL frames after the last complete transaction.")
+            if last_commit >= 0:
+                size = frames[last_commit][3]
+                previous_size = npages
+                for off, pg, _, commit in frames[:last_commit+1]:
+                    final[pg] = off
+                    if commit:
+                        if commit < previous_size:
+                            final = {p: o for p, o in final.items() if p <= commit}
+                        previous_size = commit
+                final = {p: o for p, o in final.items() if p <= size}
+                if not final:
+                    raise CarveError("No addressable pages in committed WAL.")
+                stats["wal_final_pages"] = len(final)
+                stats["wal_commits"] = sum(bool(frame[3]) for frame in frames)
+        base_specs, base_live = _comparison(db_path, deadline, stats)
+        specs, live = base_specs, base_live
+        if final:
+            merged = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "committed.db"
+            _snapshot(db_path, wal_path, final, size, ps, merged, deadline)
+            with merged.open("rb") as view:
+                committed = _read_header(view)
+            if (committed["page_size"] != ps or committed["reserved"] != hdr["reserved"]
+                    or hdr["encoding"] not in (0, committed["encoding"])):
+                raise CarveError("Incompatible WAL database header.")
+            specs, live = _comparison(merged, deadline, stats)
+            if base_specs and not set(base_live).intersection(live):
+                raise CarveError("Incompatible WAL browser schema.")
         if not specs:
             res.warnings.append("No recognisable browser tables (urls / downloads / cookies / logins / "
                                 "moz_places / moz_cookies) were found in this database.")
@@ -857,12 +1057,15 @@ def carve_database(db_path, wal_path=None, *, max_scan_bytes=64 * 1024 * 1024,
             return res
         stats["tables"] = [s.table for s in specs]
 
-        ctx = _Ctx(specs, _ranges(), usable, time.monotonic() + max_seconds, max_scan_bytes)
+        ctx = _Ctx(specs, _ranges(), usable, deadline, max_scan_bytes)
         trunks, leaves = _walk_freelist(fh, hdr, npages)
         stats["freelist_pages"] = len(trunks) + len(leaves)
-        if hdr["freelist_count"] and not (trunks or leaves):
+        if hdr["freelist_count"] != len(trunks) + len(leaves) or trunks & leaves:
             res.warnings.append("Freelist header is set but the freelist chain is unreadable/damaged.")
 
+        overflow_owners = set()
+        ctx.specs = base_specs
+        ctx.overflow_reader = lambda pg: _read_at(db_path, (pg - 1) * ps, ps) if pg in leaves and pg not in trunks else b""
         for pgno in range(1, npages + 1):
             if not ctx.budget_ok():
                 break
@@ -878,149 +1081,132 @@ def carve_database(db_path, wal_path=None, *, max_scan_bytes=64 * 1024 * 1024,
                 _scan_region(page, min(8 + 4 * cnt, usable), usable, ctx, SRC_FREELIST, pgno)
             elif page[100 if pgno == 1 else 0] == 0x0D:
                 stats["live_leaf_pages_scanned"] += 1
+                # An UPDATE can change only the overflow tail, leaving its owner
+                # absent from the WAL. Compare both images of such leaves too.
+                if final and pgno not in final and pgno <= size:
+                    layout = _page_layout(page, 100 if pgno == 1 else 0, usable)
+                    if layout:
+                        start = 108 if pgno == 1 else 8
+                        for pos in range(start, start + 2 * layout["ncells"], 2):
+                            ptr = int.from_bytes(page[pos:pos+2], "big")
+                            if layout["content"] <= ptr < usable:
+                                first = _varint(page, ptr, usable)
+                                if first and first[0] > ctx.max_local:
+                                    overflow_owners.add(pgno)
+                                    break
                 _process_page(page, pgno, ctx, SRC_FREEBLOCK, parse_cells=False, whole_page_scan_if_odd=False)
 
-        final_keys = set()
-        pinned = []
-        if wal_path and Path(wal_path).exists() and Path(wal_path).stat().st_size > 32:
-            wps, frames = _index_wal(wal_path, res.warnings)
-            if frames and wps != ps:
-                res.warnings.append("The -wal page size differs from the database page size; WAL skipped.")
-                frames = []
-            # SQLite only trusts the contiguous run of salt-matching frames up to the
-            # last commit frame; later frames are uncommitted tail or stale generations.
-            last_commit, run_end = -1, -1
-            for idx, (_off, _pg, valid, commit) in enumerate(frames):
-                if not valid:
+        ctx.overflow_reader = None
+        ctx.specs = specs
+        stats["journal_pages"] = 0
+        if journal_path:
+            for pgno, page in _journal_pages(journal_path, ps, res.warnings):
+                if not ctx.budget_ok():
                     break
-                run_end = idx
-                if commit:
-                    last_commit = idx
-            final = {}
-            for idx in range(last_commit + 1):
-                final[frames[idx][1]] = frames[idx][0]
-            stats["wal_final_pages"] = len(final)
-            stats["wal_frames_valid"] = run_end + 1
-            stats["wal_frames_stale"] = len(frames) - (run_end + 1)
-
-            # (1) latest committed image of each page = the WAL's view of the database
+                _process_page(page, pgno, ctx, "journal", parse_cells=True, whole_page_scan_if_odd=True)
+                stats["journal_pages"] += 1
+        if final:
             ctx.origin = "final"
-            first_found = len(ctx.found)
+            ctx.overflow_reader = lambda pg: _read_at(merged, (pg - 1) * ps, ps) if pg <= size else b""
             for pg, off in final.items():
                 if not ctx.budget_ok():
                     break
                 _process_page(_read_at(wal_path, off, ps), pg, ctx, SRC_WAL,
                               parse_cells=True, whole_page_scan_if_odd=False)
-            final_keys = {r.exact for r in ctx.found[first_found:] if r.live_cell}
 
-            # (2) rows the WAL's final page images no longer contain but the main file
-            #     still does -> deleted inside the WAL (main-file parse still shows them)
-            fh2 = open(db_path, "rb")
-            try:
-                for pg in final:
-                    if pg > npages or not ctx.budget_ok():
-                        continue
-                    fh2.seek((pg - 1) * ps)
-                    page = fh2.read(ps)
-                    lay = _page_layout(page, 100 if pg == 1 else 0, usable) if len(page) == ps else None
-                    if not lay:
-                        continue
-                    for spec, vals, rowid, ptr in _page_cells(page, pg, ctx, lay):
-                        if not _validate(spec, vals, ctx.rng, False):
-                            continue
-                        norm = _normalize(spec, vals)
-                        if norm["exact"] in final_keys:
-                            continue
-                        pinned.append(CarvedRecord(
-                            kind=spec.kind, table=spec.table, browser=spec.browser, source=SRC_WAL,
-                            confidence=CONF_HIGH, page_no=pg, offset=ptr, rowid=rowid,
-                            primary=norm["primary"], secondary=norm["secondary"],
-                            event_time=norm["event_time"], detail=dict(norm["detail"], deleted_in_wal=True),
-                            status=ST_DELETED, ident=norm["ident"], exact=norm["exact"],
-                            origin="main", pinned=True))
-            finally:
-                fh2.close()
-            # (2b) pages the WAL's freelist now marks free although the main file still
-            #      has them as live leaves. SQLite never rewrites a freed leaf page, so
-            #      these pages never show up as WAL frames -- only the WAL's page 1 /
-            #      trunk pages reveal them.
-            def _main_page(pg):
-                with open(db_path, "rb") as f3:
-                    f3.seek((pg - 1) * ps)
-                    return f3.read(ps)
+            # Checkpointed rows can disappear through page replacement, a tree
+            # rebalance, freelist transfer without a new frame, or file truncation.
+            def committed_page(pg):
+                return _read_at(merged, (pg - 1) * ps, ps)
 
-            def _eff_page(pg):
-                return _read_at(wal_path, final[pg], ps) if pg in final else _main_page(pg)
-
-            if 1 in final and last_commit >= 0:
-                eff_np = max(npages, frames[last_commit][3] or 0)
-                eff_trunk = struct.unpack(">I", _eff_page(1)[32:36])[0]
-                _et, eff_leaves = _walk_freelist_pages(_eff_page, eff_trunk, eff_np, usable)
-                for pg in sorted(eff_leaves - trunks - leaves):
-                    if pg > npages or pg in final or not ctx.budget_ok():
-                        continue
-                    page = _main_page(pg)
-                    lay = _page_layout(page, 100 if pg == 1 else 0, usable) if len(page) == ps else None
-                    if not lay:
-                        continue
-                    for spec, vals, rowid, ptr in _page_cells(page, pg, ctx, lay):
-                        if not _validate(spec, vals, ctx.rng, False):
-                            continue
-                        norm = _normalize(spec, vals)
-                        if norm["exact"] in final_keys:
-                            continue
-                        pinned.append(CarvedRecord(
-                            kind=spec.kind, table=spec.table, browser=spec.browser, source=SRC_WAL,
-                            confidence=CONF_HIGH, page_no=pg, offset=ptr, rowid=rowid,
-                            primary=norm["primary"], secondary=norm["secondary"],
-                            event_time=norm["event_time"], detail=dict(norm["detail"], deleted_in_wal=True),
-                            status=ST_DELETED, ident=norm["ident"], exact=norm["exact"],
-                            origin="main", pinned=True))
-            stats["deleted_in_wal"] = len({(p.kind, p.exact) for p in pinned})
-
-            # (3) older images inside the valid run, and stale-generation frames
-            ctx.origin = "older"
-            final_offsets = set(final.values())
-            for idx, (off, pg, valid, _c) in enumerate(frames):
+            new_trunks, new_leaves = _walk_freelist_pages(
+                committed_page, committed["freelist_trunk"], size, usable)
+            for pg in overflow_owners - new_leaves - new_trunks:
                 if not ctx.budget_ok():
                     break
-                if off in final_offsets and idx <= last_commit and final.get(pg) == off:
-                    continue
-                src = SRC_WAL if (valid and idx <= run_end) else SRC_WAL_STALE
-                _process_page(_read_at(wal_path, off, ps), pg, ctx, src,
+                _process_page(committed_page(pg), pg, ctx, SRC_WAL,
                               parse_cells=True, whole_page_scan_if_odd=False)
-            res.warnings.append(
-                "A -wal file was analysed. The standard artifact tables are parsed from the main "
-                "database file only, so rows still pending in the WAL are shown here (status "
-                "'wal_only' / 'deleted') rather than in the History/Cookies/Logins tables.")
+            changed = set(final) | new_leaves | new_trunks | overflow_owners
+            ctx.origin = "main"
+            ctx.specs = base_specs
+            ctx.overflow_reader = lambda pg: _read_at(db_path, (pg - 1) * ps, ps) if pg <= npages else b""
+            for pg in range(1, npages + 1):
+                if not ctx.budget_ok():
+                    break
+                if pg in leaves or pg in trunks or (pg <= size and pg not in changed):
+                    continue
+                page = _read_at(db_path, (pg - 1) * ps, ps)
+                layout = _page_layout(page, 100 if pg == 1 else 0, usable)
+                if layout:
+                    for spec, vals, rowid, ptr in _page_cells(page, pg, ctx, layout):
+                        ctx.emit(spec, vals, CONF_HIGH, SRC_WAL, pg, ptr, rowid, cell=True)
+
+            # Only the last write to a page within a committed transaction is visible.
+            ctx.specs = specs
+            ctx.origin = "older"
+            pending = {}
+            # Never borrow overflow bytes from a later commit. Where the
+            # checkpoint generation is unknown, require WAL-resident pages.
+            history_pages = {}
+            previous_size = npages
+
+            def historical_page(number):
+                offset = history_pages.get(number)
+                return _read_at(wal_path, offset, ps) if offset is not None else b""
+
+            ctx.overflow_reader = historical_page
+            for off, pg, _, commit in frames[:last_commit+1]:
+                pending[pg] = off
+                if not commit:
+                    continue
+                if commit < previous_size:
+                    history_pages = {p: o for p, o in history_pages.items() if p <= commit}
+                previous_size = commit
+                history_pages.update((p, o) for p, o in pending.items() if p <= commit)
+                for number, offset in pending.items():
+                    if not ctx.budget_ok():
+                        break
+                    if number <= commit and final.get(number) != offset:
+                        _process_page(_read_at(wal_path, offset, ps), number, ctx, SRC_WAL,
+                                      parse_cells=True, whole_page_scan_if_odd=False)
+                pending.clear()
+        stats["overflow_cells"] = ctx.overflow_cells
+        stats["overflow_skipped"] = ctx.overflow_skipped
+        if ctx.overflow_skipped:
+            res.warnings.append("Some overflow cells lacked a complete, verifiable history payload.")
         stats["bytes_scanned"] = ctx.scanned
         stats["truncated"] = ctx.truncated
         if ctx.truncated:
-            res.warnings.append("Scan limit reached (size/time budget); results may be incomplete. "
+            res.warnings.append("Scan limit reached (size, time or candidate budget); results may be incomplete. "
                                 "Re-run on a smaller copy or raise the limits in settings.")
 
     # -- classify against live rows, dedupe, order ------------------------
     best = {}
-    for rec in pinned + ctx.found:
-        exact_live, ident_live = live.get(rec.table, (set(), set()))
-        if not rec.pinned:
-            if rec.exact in exact_live:
+    for rec in ctx.found:
+        if rec.table not in live:
+            continue
+        exact_live, ident_live = live[rec.table]
+        base_exact = base_live.get(rec.table, (set(), set()))[0]
+        if rec.exact in exact_live:
+            if rec.origin == "final" and rec.live_cell and rec.exact not in base_exact:
+                rec.status = ST_WAL_ONLY
+            else:
                 stats["duplicates_of_live"] += 1
                 continue
-            if rec.source in (SRC_WAL, SRC_WAL_STALE) and rec.origin != "final" and rec.exact in final_keys:
-                continue   # older image of a row that still exists in the WAL's current view
-            if rec.source == SRC_WAL and rec.origin == "final" and rec.live_cell:
-                rec.status = ST_WAL_ONLY
-            elif rec.ident in ident_live:
-                rec.status = ST_OLDER
-            else:
-                rec.status = ST_DELETED
-        key = (rec.kind, rec.exact)
+        elif rec.source == "journal" or rec.ident in ident_live:
+            rec.status = ST_OLDER
+        elif rec.origin == "main" and rec.exact not in base_exact:
+            continue
+        else:
+            rec.status = ST_DELETED
+            if rec.origin == "main" or (rec.origin == "older" and rec.live_cell):
+                rec.detail["deleted_in_wal"] = True
+                rec.pinned = True
+        key = (rec.table, rec.exact)
         cur = best.get(key)
-        if cur is None or rec.pinned or _CONF_RANK[rec.confidence] > _CONF_RANK[cur.confidence]:
-            if cur is not None and cur.pinned:
-                continue
+        if cur is None or rec.pinned or (not cur.pinned and _CONF_RANK[rec.confidence] > _CONF_RANK[cur.confidence]):
             best[key] = rec
+    stats["deleted_in_wal"] = sum(r.pinned for r in best.values())
     res.records = sorted(best.values(),
                          key=lambda r: (r.event_time or datetime.min), reverse=True)
     stats["candidates"] = ctx.candidates

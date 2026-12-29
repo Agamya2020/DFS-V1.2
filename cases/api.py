@@ -1,3 +1,4 @@
+from core.permissions import require_complete
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
@@ -93,6 +94,7 @@ class CaseDetailAPI(APIView):
 
     def get(self, request, pk):
         case = self.get_object(request, pk)
+        log_action(request, "case.view", case=case)
         return Response(CaseDetailSerializer(case, context={"request": request}).data)
 
     def patch(self, request, pk):
@@ -107,8 +109,9 @@ class CaseDetailAPI(APIView):
     def delete(self, request, pk):
         case = self.get_object(request, pk)
         require_edit(request.user, case)
+        require_complete(request.user, case)
         number = case.case_number
-        log_action(request, "case.delete", f"Case {number} deleted")
+        log_action(request, "case.delete", f"Case {number} deleted", case=case)
         case.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -133,6 +136,8 @@ class CaseAssignAPI(APIView):
         target = get_object_or_404(get_user_model(), pk=user_id)
         if getattr(target.profile, "org_id", None) != case.organization_id:
             raise ValidationError({"user_id": "That user is not in this organization."})
+        if not target.is_active or target.profile.is_viewer_role:
+            raise ValidationError({"user_id": "Choose an active examiner or administrator."})
         previous = case.investigator
         case.investigator = target
         case.save(update_fields=["investigator", "updated_at"])
@@ -149,6 +154,8 @@ class CaseStatusAPI(APIView):
     def post(self, request, pk, new_status):
         case = get_object_or_404(Case, pk=pk)
         require_edit(request.user, case)
+        if new_status == Case.Status.ARCHIVED:
+            raise ValidationError("Archive through the review workflow.")
         if new_status not in Case.Status.values:
             raise ValidationError("Unknown status.")
         case.status = new_status
@@ -168,7 +175,7 @@ class CaseReportPdfAPI(APIView):
         from billing.access import has_feature
 
         case = get_object_or_404(Case, pk=pk)
-        require_view(request.user, case)
+        require_complete(request.user, case)
         if not has_feature(org_of(request.user), "feature_pdf_reports"):
             raise PlanLimitExceeded(
                 "Chain-of-custody PDF reports aren't included on your current plan. Upgrade to unlock it."

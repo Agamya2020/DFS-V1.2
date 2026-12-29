@@ -14,6 +14,12 @@ const EVIDENCE_TYPES = [
   ['firefox_cookies', 'Firefox cookies.sqlite'],
   ['chromium_downloads', 'Chromium/Edge/Brave Downloads (History SQLite, standalone)'],
   ['cache_archive', 'Browser cache folder (.zip)'],
+  ['capture', 'PCAP or PCAPNG (DNS, HTTP hosts, connection metadata)'],
+  ['netlog', 'Network log (Zeek or domain JSON lines)'],
+  ['sample', 'Downloaded file - offline YARA checks'],
+  ['storage', 'Local storage keys (Firefox SQLite or JSON entries)'],
+  ['autofill', 'Autofill metadata (Web Data or formhistory.sqlite)'],
+  ['search', 'Search queries (Chromium History)'],
   ['browser_state', 'Browser system data (sessions, Bookmarks, Preferences, extensions, a database -wal file)'],
   ['dns_data', 'DNS data (hosts file, DNS-cache / resolver export)'],
 ]
@@ -38,6 +44,7 @@ export default function EvidenceUpload() {
   const [results, setResults] = useState(null)
   // Manual type override, only offered per-file for anything the last
   // upload attempt couldn't auto-detect.
+  const [batchType, setBatchType] = useState('')
   const [overrides, setOverrides] = useState({})
 
   function addFiles(list) {
@@ -77,12 +84,12 @@ export default function EvidenceUpload() {
     setError('')
     setBusy(true)
     try {
-      const outcome = await uploadBatch(files)
+      const outcome = await uploadBatch(files, batchType)
       setResults(outcome)
       // Only stay on the page if something needs attention (a plan-limit
       // block, or a file that couldn't be auto-detected); a fully clean
       // batch heads straight back to the case.
-      const needsAttention = outcome.some((r) => r.status === 'blocked' || r.auto_detected === false || r.parse_warning)
+      const needsAttention = outcome.some((r) => r.status === 'blocked' || r.duplicate_of || r.auto_detected === false || r.parse_warning)
       if (!needsAttention) {
         navigate(`/cases/${caseId}`)
       } else {
@@ -106,7 +113,7 @@ export default function EvidenceUpload() {
         return
       }
       setResults(outcome)
-      const needsAttention = outcome.some((r) => r.status === 'blocked' || r.auto_detected === false || r.parse_warning)
+      const needsAttention = outcome.some((r) => r.status === 'blocked' || r.duplicate_of || r.auto_detected === false || r.parse_warning)
       if (!needsAttention) {
         navigate(`/cases/${caseId}`)
       }
@@ -202,11 +209,19 @@ export default function EvidenceUpload() {
 
       <div className="divider-label">or upload manually</div>
 
+      <label className="field">File type for this batch
+        <select value={batchType} onChange={e => setBatchType(e.target.value)}>
+          <option value="">Auto-detect</option>
+          {EVIDENCE_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      <p className="page-hint">Open the investigation workspace for packet, log, storage, autofill and YARA results. Repeated files are retained as separate acquisitions.</p>
       {results && (
         <div className="upload-results">
           {results.map((r) => (
             <div key={r.original_filename} className={`upload-result upload-result-${r.status || (r.parse_warning ? 'warning' : 'ok')}`}>
               <div className="upload-result-name">{r.original_filename}</div>
+              {r.duplicate_of && <div>Same SHA-256 as evidence #{r.duplicate_of}</div>}
               {r.status === 'blocked' ? (
                 <div className="upload-result-detail">{r.detail}</div>
               ) : r.status === 'rejected' ? (

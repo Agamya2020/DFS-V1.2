@@ -18,7 +18,7 @@ from billing.exceptions import PlanLimitExceeded
 from cases.models import Case
 from core.browser_detect import detect_all
 from core.parsers.detect import detect_evidence_type
-from core.permissions import require_edit, require_upload_evidence, require_view
+from core.permissions import require_edit, require_upload_evidence, require_complete
 from core.utils import sha256_of_file
 
 from .forms import EvidenceUploadForm
@@ -84,7 +84,11 @@ def _ingest_evidence_file(request, case, filename, source, override_type, note):
     detected = False
     etype = override_type
     if not etype:
-        etype = detect_evidence_type(dest_path, filename)
+        etype = {".pcap": "capture", ".pcapng": "capture", ".jsonl": "netlog"}.get(Path(filename).suffix.lower())
+        if filename.lower() in ("web data", "formhistory.sqlite"):
+            etype = "autofill"
+        if not etype:
+            etype = detect_evidence_type(dest_path, filename)
         detected = etype is not None
     if not etype:
         etype = EvidenceItem.EvidenceType.OTHER
@@ -113,38 +117,38 @@ def _ingest_evidence_file(request, case, filename, source, override_type, note):
         marker += "; newest not-yet-checkpointed rows may be missing]" if copy_method == "sqlite-snapshot" else "]"
         note = (note[: max(0, 300 - len(marker) - 1)] + " " + marker).strip()
 
-    # A browser DB that was in use keeps its newest (and often its deleted)
-    # rows in a -wal file next to it. Capture that companion next to our copy
-    # (recovery/services.py looks for "<stored>-wal") and record its hash in
-    # the note -- the WAL isn't a separate evidence item, so this is where its
-    # chain of custody lives.
+    companions = {}
     if isinstance(source, Path):
-        wal_src = Path(str(source) + "-wal")
-        if wal_src.exists():
-            wal_dest = Path(str(dest_path) + "-wal")
+        for suffix in ("-wal", "-journal"):
+            src = Path(str(source) + suffix)
+            if not src.is_file() or src.is_symlink():
+                continue
+            dest = Path(str(dest_path) + suffix)
             try:
-                copy_local_file(wal_src, wal_dest)
-                wal_digest, _ = sha256_of_file(wal_dest)
-                marker = f"[+WAL companion captured, sha256={wal_digest[:16]}...]"
-                note = (note[: max(0, 300 - len(marker) - 1)] + " " + marker).strip()
+                copy_local_file(src, dest)
+                companions[suffix] = sha256_of_file(dest)[0]
+                marker = f"[+{suffix[1:].upper()} companion captured, sha256={companions[suffix]}]"
+                note = (note[:max(0, 299-len(marker))] + " " + marker).strip()
             except OSError:
-                wal_dest.unlink(missing_ok=True)
-
+                dest.unlink(missing_ok=True)
+                note = note[:258] + f" [failed to copy {suffix}]"
     digest, size = sha256_of_file(dest_path)
+    duplicate = case.evidence_items.filter(sha256=digest).values_list("pk", flat=True).first()
     evidence = EvidenceItem.objects.create(
         case=case,
         evidence_type=etype,
         note=note,
         original_filename=filename,
         stored_path=str(dest_path),
-        sha256=digest,
+        sha256=digest, companion_hashes=companions,
+        profile_label=note.split(" [")[0].removeprefix("Auto-detected: ")[:150] if isinstance(source, Path) else "",
         size_bytes=size,
         uploaded_by=request.user,
     )
     log_action(
         request, "evidence.upload",
         f"Uploaded {filename} ({evidence.get_evidence_type_display()}"
-        f"{'' if detected or override_type else ', type undetected'}), sha256={digest[:16]}...",
+        f"{'' if detected or override_type else ', type undetected'}), sha256={digest}, companions={companions}, duplicate_of={duplicate}",
         case=case,
     )
 
@@ -161,8 +165,9 @@ def _ingest_evidence_file(request, case, filename, source, override_type, note):
 
     evidence.refresh_from_db()
     data = EvidenceItemSerializer(evidence).data
+    data["duplicate_of"] = duplicate
     data["status_label"] = "created"
-    data["auto_detected"] = detected
+    data["auto_detected"] = detected or bool(override_type)
     if parse_warning:
         data["parse_warning"] = parse_warning
     return data
@@ -201,7 +206,7 @@ class EvidenceUploadAPI(APIView):
 
     def post(self, request, case_pk):
         case = get_object_or_404(Case, pk=case_pk)
-        require_view(request.user, case)
+        require_complete(request.user, case)
         # Plan check first (402 "upgrade") so a Free-plan owner gets the
         # actionable message instead of a bare role-based 403.
         if is_org_read_only(org_of(request.user)):
@@ -266,7 +271,7 @@ class LocalScanAPI(APIView):
 
     def post(self, request, case_pk):
         case = get_object_or_404(Case, pk=case_pk)
-        require_view(request.user, case)
+        require_complete(request.user, case)
 
         if not settings.ENABLE_LOCAL_BROWSER_SCAN:
             raise PermissionDenied(
@@ -331,20 +336,24 @@ class EvidenceDetailAPI(APIView):
 
     def get_object(self, request, pk):
         evidence = get_object_or_404(EvidenceItem.objects.select_related("case", "uploaded_by"), pk=pk)
-        require_view(request.user, evidence.case)
+        require_complete(request.user, evidence.case)
         return evidence
 
     def get(self, request, pk):
         evidence = self.get_object(request, pk)
+        log_action(request, "evidence.view", f"Item {evidence.pk}", case=evidence.case)
         return Response(EvidenceItemSerializer(evidence).data)
 
     def delete(self, request, pk):
         evidence = self.get_object(request, pk)
+        require_complete(request.user, evidence.case)
         require_edit(request.user, evidence.case)
         name = evidence.original_filename
         if evidence.stored_path:
             try:
                 Path(evidence.stored_path).unlink(missing_ok=True)
+                for suffix in ("-wal", "-journal"):
+                    Path(evidence.stored_path + suffix).unlink(missing_ok=True)
             except Exception:
                 pass
         log_action(request, "evidence.delete", f"Deleted evidence {name}", case=evidence.case)
@@ -357,6 +366,7 @@ class EvidenceReparseAPI(APIView):
 
     def post(self, request, pk):
         evidence = get_object_or_404(EvidenceItem, pk=pk)
+        require_complete(request.user, evidence.case)
         require_edit(request.user, evidence.case)
         try:
             count = parse_evidence(evidence)
@@ -428,7 +438,8 @@ class ArtifactTableAPI(APIView):
         if kind not in TABLE_CONFIG:
             raise NotFound("Unknown artifact table.")
         case = get_object_or_404(Case, pk=case_pk)
-        require_view(request.user, case)
+        require_complete(request.user, case)
+        log_action(request, "artifacts.view", case=case)
         cfg = TABLE_CONFIG[kind]
 
         # Which evidence items actually contributed rows to this table --

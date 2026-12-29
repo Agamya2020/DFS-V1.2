@@ -1,7 +1,7 @@
 """Centralised, tiny permission rules for the suite's three roles:
   - admin    : sees and manages every case *within their own organization*
-  - examiner : full control over cases they are assigned as investigator
-  - viewer   : read-only access to every case in their organization
+  - examiner : lead or collaborator on assigned cases
+  - viewer   : read-only, subject to case and evidence restrictions
 
 All access is additionally scoped to the caller's Organization (tenant) --
 role does not grant cross-organization visibility.
@@ -21,15 +21,15 @@ def can_view_case(user, case) -> bool:
     if not _same_org(user, case):
         return False
     profile = user.profile
-    if profile.is_admin_role or profile.is_viewer_role:
-        return True
-    return case.investigator_id == user.id
+    return (profile.is_admin_role or case.investigator_id == user.id
+            or (profile.is_viewer_role and not case.team_only)
+            or case.collaborators.filter(pk=user.pk).exists())
 
 
 def can_edit_case(user, case) -> bool:
     if not user.is_authenticated:
         return False
-    if not _same_org(user, case):
+    if not _same_org(user, case) or case.status == "archived":
         return False
     from billing.access import is_org_read_only
     if is_org_read_only(case.organization):
@@ -39,30 +39,19 @@ def can_edit_case(user, case) -> bool:
         return False
     if profile.is_admin_role:
         return True
-    return case.investigator_id == user.id
+    return case.investigator_id == user.id or case.collaborators.filter(pk=user.pk).exists()
 
 
 def can_upload_evidence(user, case) -> bool:
-    """Who may add evidence files (manual upload AND the automatic local
-    scan) to a case. Deliberately separate from can_edit_case: on a paid
-    plan (Pro/Enterprise) *every* role in the organization -- admin,
-    examiner, and read-only reviewer alike -- can upload evidence to any
-    case they can see, while editing/deleting the case itself, changing
-    its status, or removing evidence stay restricted to can_edit_case.
-
-    Set DFS_EVIDENCE_UPLOAD_ALL_ROLES=False to fall back to the stricter
-    "same as editing" rule (viewers can never upload) on deployments that
-    want a truly read-only reviewer role. The Free plan is read-only for
-    every role regardless of this setting.
-    """
-    if not user.is_authenticated:
+    """Uploads require edit rights by default. Archived cases remain read-only."""
+    if not user.is_authenticated or case.status == "archived" or has_restrictions(user, case):
         return False
     if not can_view_case(user, case):
         return False
     from billing.access import is_org_read_only
     if is_org_read_only(case.organization):
         return False
-    if getattr(settings, "EVIDENCE_UPLOAD_ALL_ROLES", True):
+    if getattr(settings, "EVIDENCE_UPLOAD_ALL_ROLES", False):
         return True
     return can_edit_case(user, case)
 
@@ -87,6 +76,34 @@ def visible_cases_qs(user, base_qs):
     if not profile.org_id:
         return base_qs.none()
     qs = base_qs.filter(organization_id=profile.org_id)
-    if profile.is_admin_role or profile.is_viewer_role:
+    if profile.is_admin_role:
         return qs
-    return qs.filter(investigator=user)
+    from django.db.models import Q
+    access = Q(investigator=user) | Q(collaborators=user)
+    if profile.is_viewer_role:
+        access |= Q(team_only=False)
+    return qs.filter(access).distinct()
+
+
+def allowed_items(user, case):
+    items = case.evidence_items.all()
+    return items if user.profile.is_admin_role else items.filter(restricted=False)
+
+
+def has_restrictions(user, case):
+    return not user.profile.is_admin_role and case.evidence_items.filter(restricted=True).exists()
+
+
+def require_complete(user, case):
+    require_view(user, case)
+    if has_restrictions(user, case):
+        raise PermissionDenied("This combined view contains restricted evidence. Use the filtered investigation workspace.")
+
+
+def visible_activity(user):
+    from django.db.models import Q
+    from cases.models import Case
+    cases = visible_cases_qs(user, Case.objects.all())
+    if not user.profile.is_admin_role:
+        cases = cases.exclude(evidence_items__restricted=True)
+    return Q(case__in=cases) | Q(case__isnull=True, user=user)

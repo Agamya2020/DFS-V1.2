@@ -224,10 +224,10 @@ ENABLE_LOCAL_BROWSER_SCAN = env_bool("DFS_ENABLE_LOCAL_SCAN", default=False)
 
 # On a paid plan (Pro/Enterprise), whether EVERY role -- admin, examiner and
 # read-only reviewer -- may upload evidence (manually or via the automatic
-# local scan) to cases they can see. True by default; set False to make
+# local scan) to cases they can see. False by default; keep False to make
 # evidence upload follow the stricter "must be allowed to edit the case"
 # rule instead (viewers can then never upload). See core/permissions.py.
-EVIDENCE_UPLOAD_ALL_ROLES = env_bool("DFS_EVIDENCE_UPLOAD_ALL_ROLES", default=True)
+EVIDENCE_UPLOAD_ALL_ROLES = env_bool("DFS_EVIDENCE_UPLOAD_ALL_ROLES", default=False)
 
 # ---------------------------------------------------------------------------
 # Billing / subscriptions (Razorpay)

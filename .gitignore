@@ -7,7 +7,10 @@ db.sqlite3
 
 # Browser recovery evidence and user data
 evidence_store/
-evidence/
+/evidence/*
+!/evidence/migrations/
+/evidence/migrations/*
+!/evidence/migrations/*.py
 media/
 uploads/
 

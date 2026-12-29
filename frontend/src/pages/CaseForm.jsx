@@ -98,7 +98,6 @@ export default function CaseForm() {
               <select id="f-status" value={form.status} onChange={(e) => set('status', e.target.value)}>
                 <option value="open">Open</option>
                 <option value="closed">Closed</option>
-                <option value="archived">Archived</option>
               </select>
             </div>
           )}

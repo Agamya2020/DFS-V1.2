@@ -32,6 +32,11 @@ class Case(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     closed_at = models.DateTimeField(null=True, blank=True)
+    collaborators = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="shared_cases")
+    team_only = models.BooleanField(default=False)
+    review = models.CharField(max_length=20, default="draft")
+    submitted_by_id = models.PositiveBigIntegerField(null=True)
+    custody_head = models.CharField(max_length=64, blank=True)
     is_demo = models.BooleanField(default=False)
 
     class Meta:
@@ -40,6 +45,9 @@ class Case(models.Model):
     def save(self, *args, **kwargs):
         if not self.case_number:
             self.case_number = f"DFS-{uuid.uuid4().hex[:8].upper()}"
+        if self.pk and kwargs.get("update_fields") is None and not self._state.adding:
+            kwargs["update_fields"] = [f.name for f in self._meta.concrete_fields
+                                       if not f.primary_key and f.name != "custody_head"]
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -56,3 +64,21 @@ class Case(models.Model):
     @property
     def parsed_evidence_count(self):
         return self.evidence_items.filter(status="parsed").count()
+
+
+class Observation(models.Model):
+    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="observations")
+    evidence = models.ForeignKey("evidence.EvidenceItem", on_delete=models.CASCADE, null=True)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created = models.DateTimeField(auto_now_add=True)
+    kind = models.CharField(max_length=16)
+    reference = models.CharField(max_length=200, blank=True)
+    text = models.TextField()
+    tags = models.CharField(max_length=300, blank=True)
+
+
+class Custody(models.Model):
+    case = models.ForeignKey(Case, on_delete=models.SET_NULL, null=True, related_name="ledger")
+    payload = models.JSONField()
+    previous = models.CharField(max_length=64)
+    signature = models.CharField(max_length=64)

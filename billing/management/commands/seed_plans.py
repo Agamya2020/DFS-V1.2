@@ -45,7 +45,8 @@ class Command(BaseCommand):
     help = "Create/update the default Free, Pro, and Enterprise plans."
 
     def handle(self, *args, **options):
-        for defaults in PLAN_DEFS:
+        for plan_def in PLAN_DEFS:
+            defaults = plan_def.copy()
             key = defaults.pop("key")
             plan, created = Plan.objects.update_or_create(key=key, defaults=defaults)
             verb = "Created" if created else "Updated"

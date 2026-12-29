@@ -115,6 +115,47 @@ class RecoveryEndToEnd(TestCase):
         return res
 
     # ------------------------------------------------------------------
+    @override_settings(ENABLE_LOCAL_BROWSER_SCAN=True, ALLOWED_HOSTS=["127.0.0.1", "testserver"])
+    def test_browser_scan(self):
+        url = f"/api/recovery/case/{self.case}/browser/"
+        folder = self.tmp / "Default"
+        folder.mkdir()
+        conn, rows = make_history(folder / "History")
+        conn.execute("DELETE FROM urls WHERE id BETWEEN 100 AND 230")
+        conn.commit()
+        conn.close()
+        original = (folder / "History").read_bytes()
+        cache = folder / "Cache" / "Cache_Data"
+        cache.mkdir(parents=True)
+        (cache / "0123456789abcdef_0").write_bytes(b"private cache content")
+        (folder / "LOG.old").write_text("private diagnostic details")
+        (folder / "Login Data").write_text("never include")
+        def post(data, addr="127.0.0.1"):
+            return self.c.post(url, data, format="json", HTTP_HOST="127.0.0.1", REMOTE_ADDR=addr)
+        with mock.patch("recovery.browser_scan._chromium_family_roots",
+                        return_value={"Chrome": self.tmp, "Edge": self.tmp, "Brave": self.tmp}):
+            self.assertEqual(post({"action": "profiles"}).json()["profiles"], ["Chrome / Default", "Edge / Default"])
+            data = {"action": "scan", "profile": "Chrome / Default"}
+            self.assertEqual(post(data).status_code, 400)
+            data["authorized"] = True
+            self.assertEqual(post(data, "192.0.2.1").status_code, 403)
+            self.assertEqual(post(dict(data, profile="../Default")).status_code, 400)
+            with override_settings(ENABLE_LOCAL_BROWSER_SCAN=False):
+                self.assertEqual(post(data).status_code, 403)
+            response = post(data)
+            self.assertEqual(response.status_code, 200, response.content)
+            result = response.json()
+            deleted = {x["url"] for x in result["history"] if x["status"] == "deleted"}
+            self.assertTrue(deleted)
+            self.assertTrue(deleted <= {r[1] for r in rows if 100 <= r[0] <= 230})
+            self.assertEqual(len(result["files"]), 2)
+            self.assertNotIn(b"private", response.content)
+            self.assertEqual(original, (folder / "History").read_bytes())
+            (folder / "History").unlink()
+            other = post(dict(data, profile="Edge / Default")).json()
+            self.assertTrue(other["warnings"])
+            self.assertEqual(len(other["files"]), 2)
+
     def test_carve_recovers_deleted_history_with_no_false_positives(self):
         res = self.upload_history_with_deletes()
         self.assertEqual(res["evidence_type"], "chromium_history")
@@ -196,6 +237,16 @@ class RecoveryEndToEnd(TestCase):
         self.assertGreaterEqual(hist["stats"]["deleted_in_wal"], 40)
         recs = RecoveredRecord.objects.filter(evidence__original_filename="History", source="wal")
         self.assertGreaterEqual(recs.count(), 40)
+        # Alter a manually submitted companion after its acquisition.
+        item = EvidenceItem.objects.get(case_id=self.case, original_filename="History-wal")
+        with Path(item.stored_path).open("ab") as fh:
+            fh.write(b"changed")
+        before = recs.count()
+        rerun = self.c.post(f"/api/recovery/case/{self.case}/carve/", {}, format="json").json()["results"]
+        failed = next(x for x in rerun if x["filename"] == "History")
+        self.assertIn("hash mismatch", failed["error"])
+        self.assertFalse(failed["wal_used"])
+        self.assertEqual(recs.count(), before)
 
     def test_uploading_a_wal_mode_db_leaves_no_stray_files_beside_the_evidence(self):
         """Regression: content sniffing used to open the stored copy without

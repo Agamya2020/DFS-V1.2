@@ -87,6 +87,8 @@ def lookup_domain(name: str) -> LookupResult:
     if not is_valid_hostname(name):
         return LookupResult(name, error="Not a valid hostname.")
     def fn(n):
+        if n == 'localhost':
+            return _socket_lookup(n)
         recs = _dnspython_lookup(n) if HAVE_DNSPYTHON else []
         # Fall back to the OS resolver (also honours this machine's hosts file).
         return recs or _socket_lookup(n)

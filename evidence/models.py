@@ -17,6 +17,12 @@ class EvidenceItem(models.Model):
         CACHE_ARCHIVE = "cache_archive", "Cache folder (.zip, metadata only)"
         BROWSER_STATE = "browser_state", "Browser system data (sessions, bookmarks, preferences, ...)"
         DNS_DATA = "dns_data", "DNS data (hosts file / DNS cache / resolver export)"
+        CAPTURE = "capture", "Network capture (PCAP / PCAPNG)"
+        NETLOG = "netlog", "Network log (JSON lines)"
+        SAMPLE = "sample", "Downloaded file (offline YARA)"
+        STORAGE = "storage", "Local storage keys (SQLite / JSON)"
+        AUTOFILL = "autofill", "Autofill field metadata"
+        SEARCH = "search", "Chromium search queries"
         OTHER = "other", "Other / unclassified"
 
     class Status(models.TextChoices):
@@ -38,6 +44,10 @@ class EvidenceItem(models.Model):
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="uploaded_evidence")
     uploaded_at = models.DateTimeField(auto_now_add=True)
     parsed_at = models.DateTimeField(null=True, blank=True)
+    restricted = models.BooleanField(default=False)
+    device_label = models.CharField(max_length=100, blank=True)
+    profile_label = models.CharField(max_length=150, blank=True)
+    companion_hashes = models.JSONField(default=dict, blank=True)
     source_browser_hint = models.CharField(max_length=100, blank=True)
 
     class Meta:

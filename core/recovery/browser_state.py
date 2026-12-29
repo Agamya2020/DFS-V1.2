@@ -331,7 +331,9 @@ def parse_chromium_prefs(path, subtype, source_file="") -> list:
                 _chrome_dt(e.get("first_install_time") or e.get("install_time")), "present", source_file,
                 {"id": ext_id, "state": e.get("state"), "from_webstore": e.get("from_webstore"),
                  "location": e.get("location"), "path": _clip(e.get("path"), 500),
-                 "permissions": [str(x) for x in (_dig(e, "active_permissions", "api") or [])][:25]}))
+                 "permissions": [str(x)[:250] for group in ("api","explicit_host","scriptable_host")
+                                 for x in (_dig(e, "active_permissions", group) or [])[:256]]
+                                + [str(x)[:250] for x in (man.get("permissions") or [])[:256]]}))
     return items[:MAX_ITEMS]
 
 
@@ -366,7 +368,9 @@ def parse_firefox_extensions(path, source_file="") -> list:
         items.append(StateItem(CAT_EXTENSION, "firefox", _clip(name, 300), _clip(a.get("version"), 60),
                                _unix_ms(a.get("installDate")), "present", source_file,
                                {"id": a.get("id"), "active": a.get("active"), "type": a.get("type"),
-                                "location": a.get("location")}))
+                                "location": a.get("location"),
+                                "permissions": [str(x)[:250] for group in ("permissions", "origins")
+                                                for x in (_dig(a, "userPermissions", group) or [])[:256]]}))
     return items[:MAX_ITEMS]
 
 

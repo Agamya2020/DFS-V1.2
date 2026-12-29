@@ -1,10 +1,12 @@
 from django.urls import path
 
-from . import api
+from . import api, workspace, dossier
 
 app_name = "cases_api"
 
 urlpatterns = [
+    path("<int:pk>/dossier/", dossier.Dossier.as_view()),
+    path("<int:pk>/workspace/", workspace.Workspace.as_view()),
     path("", api.CaseListCreateAPI.as_view(), name="list_create"),
     path("<int:pk>/", api.CaseDetailAPI.as_view(), name="detail"),
     path("<int:pk>/assign/", api.CaseAssignAPI.as_view(), name="assign"),

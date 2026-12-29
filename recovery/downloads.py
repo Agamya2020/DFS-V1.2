@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404
 from auditlog.utils import log_action
 from billing.access import has_feature, org_of
 from cases.models import Case
-from core.permissions import require_view
+from core.permissions import require_complete
 from evidence.table_config import EXPORT_FEATURE_MAP
 
 from . import api, services
@@ -57,7 +57,7 @@ def export_recovery(request, case_pk, kind):
     if fmt not in EXPORT_FEATURE_MAP:
         return HttpResponseBadRequest("Missing or unknown ?export= format (csv, xlsx, json).")
     case = get_object_or_404(Case, pk=case_pk)
-    require_view(request.user, case)
+    require_complete(request.user, case)
     org = org_of(request.user)
     if not has_feature(org, KINDS[kind]):
         return JsonResponse({"detail": "This feature isn't included on your current plan."}, status=402)

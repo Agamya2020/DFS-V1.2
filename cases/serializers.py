@@ -59,7 +59,8 @@ class CaseDetailSerializer(CaseListSerializer):
         return can_upload_evidence(request.user, obj)
 
     def get_evidence_items(self, obj):
-        items = obj.evidence_items.order_by("-uploaded_at")
+        from core.permissions import allowed_items
+        items = allowed_items(self.context["request"].user, obj).order_by("-uploaded_at")
         return EvidenceSummarySerializer(items, many=True).data
 
 

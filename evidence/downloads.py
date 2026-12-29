@@ -19,7 +19,7 @@ from django.shortcuts import get_object_or_404
 
 from billing.access import has_feature, org_of
 from cases.models import Case
-from core.permissions import require_view
+from core.permissions import require_complete
 
 from .export import EXPORTERS, stamped_filename
 from .table_config import EXPORT_FEATURE_MAP, SORT_WHITELIST, TABLE_CONFIG
@@ -36,7 +36,7 @@ def export_table(request, case_pk, kind):
         return HttpResponseBadRequest("Missing or unknown ?export= format (csv, xlsx, json).")
 
     case = get_object_or_404(Case, pk=case_pk)
-    require_view(request.user, case)
+    require_complete(request.user, case)
 
     needed_feature = EXPORT_FEATURE_MAP.get(export)
     if needed_feature and not has_feature(org_of(request.user), needed_feature):

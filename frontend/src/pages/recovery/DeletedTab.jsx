@@ -7,6 +7,7 @@ import { Chip, Conf, ExportButtons, fmtTime, usePagedList } from './common'
 const SOURCE_LABEL = {
   freelist_page: 'Freed page',
   freeblock: 'Freeblock / gap',
+  journal: 'Rollback journal',
   wal: 'WAL',
   wal_stale: 'Stale WAL frame',
 }

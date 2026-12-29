@@ -10,7 +10,12 @@ from auditlog.models import AuditLogEntry
 from billing.access import limit_status, org_of
 from cases.models import Case
 from cases.serializers import CaseListSerializer
-from core.permissions import visible_cases_qs
+from core.permissions import visible_cases_qs, visible_activity
+
+
+def visible_items(user, cases):
+    items = EvidenceItem.objects.filter(case__in=cases)
+    return items if user.profile.is_admin_role else items.filter(restricted=False)
 from evidence.models import EvidenceItem
 
 
@@ -25,19 +30,19 @@ class DashboardStatsAPI(APIView):
             "total_cases": cases_qs.count(),
             "open_cases": cases_qs.filter(status=Case.Status.OPEN).count(),
             "closed_cases": cases_qs.filter(status=Case.Status.CLOSED).count(),
-            "total_evidence": EvidenceItem.objects.filter(case__in=cases_qs).count(),
-            "parsed_evidence": EvidenceItem.objects.filter(case__in=cases_qs, status=EvidenceItem.Status.PARSED).count(),
+            "total_evidence": visible_items(request.user, cases_qs).count(),
+            "parsed_evidence": visible_items(request.user, cases_qs).filter(status=EvidenceItem.Status.PARSED).count(),
         }
 
         type_breakdown = list(
-            EvidenceItem.objects.filter(case__in=cases_qs)
+            visible_items(request.user, cases_qs)
             .values("evidence_type").annotate(n=Count("id")).order_by("-n")
         )
 
         recent_cases = cases_qs.select_related("investigator").order_by("-updated_at")[:6]
 
         org_entries = AuditLogEntry.objects.filter(
-            Q(user__profile__org=org) | Q(case__organization=org)
+            visible_activity(request.user)
         )
         profile = request.user.profile
         if profile.is_admin_role or profile.is_viewer_role:
@@ -98,7 +103,7 @@ class BrowserCoverageAPI(APIView):
         from django.conf import settings
 
         cases_qs = visible_cases_qs(request.user, Case.objects.all())
-        items = EvidenceItem.objects.filter(case__in=cases_qs).values("evidence_type", "note", "case_id")
+        items = visible_items(request.user, cases_qs).values("evidence_type", "note", "case_id")
 
         unidentified_count = 0
         per_browser = {}
@@ -164,13 +169,14 @@ class RecoveryOverviewAPI(APIView):
 
         org = org_of(request.user)
         cases_qs = visible_cases_qs(request.user, Case.objects.all())
-        records = RecoveredRecord.objects.filter(evidence__case__in=cases_qs)
+        items = visible_items(request.user, cases_qs)
+        records = RecoveredRecord.objects.filter(evidence__in=items)
 
         by_kind = {r["kind"]: r["n"] for r in records.values("kind").annotate(n=Count("id"))}
         by_conf = {r["confidence"]: r["n"] for r in records.values("confidence").annotate(n=Count("id"))}
 
-        eligible = EvidenceItem.objects.filter(case__in=cases_qs, evidence_type__in=CARVABLE_TYPES)
-        run_ids = set(RecoveryRun.objects.filter(case__in=cases_qs).values_list("evidence_id", flat=True))
+        eligible = items.filter(evidence_type__in=CARVABLE_TYPES)
+        run_ids = set(RecoveryRun.objects.filter(evidence__in=items).values_list("evidence_id", flat=True))
         not_run = eligible.exclude(id__in=run_ids).select_related("case").order_by("-uploaded_at")[:5]
 
         cases_with = list(

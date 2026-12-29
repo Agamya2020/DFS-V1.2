@@ -24,7 +24,7 @@ from auditlog.utils import log_action
 from billing.access import has_feature, is_org_read_only, org_of
 from billing.exceptions import PlanLimitExceeded
 from cases.models import Case
-from core.permissions import can_upload_evidence, require_upload_evidence, require_view
+from core.permissions import can_upload_evidence, require_upload_evidence, require_complete
 from evidence.models import EvidenceItem
 
 from . import services
@@ -52,16 +52,17 @@ class Pager(PageNumberPagination):
 
 def _case_for_read(request, case_pk, feature):
     case = get_object_or_404(Case, pk=case_pk)
-    require_view(request.user, case)
+    require_complete(request.user, case)
     org = org_of(request.user)
     if not has_feature(org, feature):
         raise PlanLimitExceeded("This feature isn't included on your current plan. Upgrade to unlock it.")
+    log_action(request, "recovery.view", case=case)
     return case
 
 
 def _case_for_run(request, case_pk, feature):
     case = get_object_or_404(Case, pk=case_pk)
-    require_view(request.user, case)
+    require_complete(request.user, case)
     org = org_of(request.user)
     if is_org_read_only(org):
         raise PlanLimitExceeded("The Free plan is view-only. Upgrade to run recovery.")
@@ -169,12 +170,53 @@ def ser_domain(e):
 
 
 # ---------------------------------------------------------------------------
+class BrowserScanAPI(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, case_pk):
+        from .browser_scan import profiles, scan, safe_file as browser_file_safe
+
+        case = _case_for_run(request, case_pk, FEATURE_RECOVERY)
+        if (not settings.ENABLE_LOCAL_BROWSER_SCAN
+                or request.META.get("REMOTE_ADDR") not in ("127.0.0.1", "::1")
+                or request.get_host().split(":")[0] not in ("localhost", "127.0.0.1")):
+            raise PermissionDenied("Browser recovery requires the local DFS app on this computer.")
+        if not has_feature(org_of(request.user), "feature_local_scan"):
+            raise PlanLimitExceeded("Your plan does not include local scans.")
+        options = profiles()
+        if request.data.get("action") == "profiles":
+            return Response({"profiles": sorted(options)}, headers={"Cache-Control": "no-store"})
+        key = request.data.get("profile")
+        if (request.data.get("action") != "scan" or request.data.get("authorized") is not True
+                or not isinstance(key, str) or key not in options):
+            raise ValidationError({"detail": "Confirm access and select an available local profile."})
+        log_action(request, "recovery.browser_scan", f"Started local recovery for {key}", case=case)
+        result = scan(options[key])
+        if request.data.get("preserve") is True:
+            from billing.access import evidence_limit_status
+            from evidence.api import _ingest_evidence_file
+            from .services import carve_evidence
+            src = options[key] / "History"
+            if not browser_file_safe(options[key], src):
+                raise ValidationError("No readable History database to register.")
+            if not evidence_limit_status(case.organization, case)["allowed"]:
+                raise PlanLimitExceeded("Evidence limit reached.")
+            saved = _ingest_evidence_file(request, case, "History", src, None, "Auto-detected: " + key)
+            if not saved.get("id"):
+                raise ValidationError("Unable to preserve History. Close the browser and retry.")
+            evidence = case.evidence_items.get(pk=saved["id"])
+            run = carve_evidence(evidence, request.user)
+            log_action(request, "recovery.carve", f"Saved scan #{evidence.pk}, {run.records_found} rows", case=case)
+            result["warnings"].append(f"History registered as #{evidence.pk}. Stored copy analyzed separately: {run.status}, {run.records_found} rows. Inventory remains temporary.")
+        return Response({"profile": key, "case": case.pk, **result}, headers={"Cache-Control": "no-store"})
+
+
 class SummaryAPI(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, case_pk):
         case = get_object_or_404(Case, pk=case_pk)
-        require_view(request.user, case)
+        require_complete(request.user, case)
         org = org_of(request.user)
         rec_on = has_feature(org, FEATURE_RECOVERY)
         dns_on = has_feature(org, FEATURE_DNS)

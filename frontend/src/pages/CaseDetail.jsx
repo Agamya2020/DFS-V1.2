@@ -120,8 +120,7 @@ export default function CaseDetail() {
 
   const plan = me?.organization?.plan
   const canEdit = caseObj.can_edit
-  // Evidence upload has its own permission: on a paid plan every role can add
-  // evidence to a case they can see, without gaining full edit rights.
+  // The server checks both the upload policy and restricted evidence.
   const canUpload = caseObj.can_upload_evidence
   const evidenceLimit = plan?.max_evidence_per_case ?? 0
   const atEvidenceLimit = evidenceLimit > 0 && caseObj.evidence_count >= evidenceLimit
@@ -146,6 +145,7 @@ export default function CaseDetail() {
             </div>
           </div>
           <div className="detail-actions">
+            <Link className="btn btn-primary" to={'/cases/' + id + '/investigation'}>Investigation workspace</Link>
             {canEdit && (
               <>
                 <Link className="btn btn-ghost" to={`/cases/${id}/edit`}>
@@ -240,6 +240,7 @@ export default function CaseDetail() {
         ))}
         <span className="artifact-links-sep" aria-hidden="true" />
         <span className="artifact-links-label">Recovery</span>
+        {canUpload && <Link className="btn btn-ghost btn-sm" to={'/cases/' + id + '/browser-recovery'}>Browser recovery</Link>}
         <Link className="btn btn-ghost btn-sm" to={`/cases/${id}/recovery/deleted`}>
           Deleted data
         </Link>

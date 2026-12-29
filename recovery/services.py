@@ -75,9 +75,11 @@ def companion_wal_path(evidence: EvidenceItem):
         if _is_wal(sib):
             return sib
     wal_name = (evidence.original_filename + "-wal").lower()
-    for other in evidence.case.evidence_items.exclude(pk=evidence.pk):
-        if other.original_filename.lower() == wal_name and other.stored_path and _is_wal(Path(other.stored_path)):
-            return Path(other.stored_path)
+    matches = list(evidence.case.evidence_items.filter(original_filename__iexact=wal_name)
+                   .exclude(stored_path="")[:2])
+    if len(matches) == 1 and evidence.case.evidence_items.filter(
+            original_filename__iexact=evidence.original_filename).count() == 1 and _is_wal(Path(matches[0].stored_path)):
+        return Path(matches[0].stored_path)
     return None
 
 
@@ -102,16 +104,37 @@ def carve_evidence(evidence: EvidenceItem, user) -> RecoveryRun:
     try:
         copy = work_dir / Path(evidence.stored_path).name
         shutil.copy2(evidence.stored_path, copy)
-        wal_src = companion_wal_path(evidence)
-        wal_copy = None
-        if wal_src:
-            wal_copy = work_dir / (copy.name + "-wal")
-            shutil.copy2(wal_src, wal_copy)
+        from core.utils import sha256_of_file
+        if evidence.sha256 and sha256_of_file(copy)[0] != evidence.sha256:
+            raise OSError("Primary evidence hash mismatch. Recovery blocked.")
+        def verified_companion(suffix):
+            source = Path(str(evidence.stored_path) + suffix)
+            expected = evidence.companion_hashes.get(suffix)
+            if not expected:
+                matches = list(evidence.case.evidence_items.filter(
+                    original_filename__iexact=evidence.original_filename + suffix
+                ).exclude(stored_path="")[:2])
+                if not matches:
+                    if source.is_file() and source.stat().st_size:
+                        raise OSError(f"Missing acquisition hash for {suffix} companion.")
+                    return None
+                if len(matches) != 1 or evidence.case.evidence_items.filter(
+                        original_filename__iexact=evidence.original_filename).count() != 1:
+                    raise OSError(f"Ambiguous {suffix} companion. Isolate the matching evidence pair.")
+                source, expected = Path(matches[0].stored_path), matches[0].sha256
+            target = work_dir / ("frames.bin" if suffix == "-wal" else "rollback.bin")
+            shutil.copyfile(source, target)
+            if not expected or sha256_of_file(target)[0] != expected:
+                raise OSError(f"Companion hash mismatch ({suffix}). Recovery blocked.")
+            return target
+
+        wal_copy = verified_companion("-wal")
+        journal_copy = verified_companion("-journal")
         try:
-            result = carve_database(copy, wal_copy)
+            result = carve_database(copy, wal_copy, journal_path=journal_copy)
         except CarveError as exc:
             run.status, run.error = RecoveryRun.Status.FAILED, str(exc)
-            run.wal_used = bool(wal_src)
+            run.wal_used = False
             run.save()
             return run
 
@@ -132,8 +155,8 @@ def carve_evidence(evidence: EvidenceItem, user) -> RecoveryRun:
             run.records_found = len(result.records)
             run.stats = result.stats
             run.warnings = warnings
-            run.wal_used = bool(wal_src)
-            run.status = RecoveryRun.Status.PARTIAL if (warnings and result.records) or result.stats.get("truncated") \
+            run.wal_used = bool(result.stats.get("wal_final_pages"))
+            run.status = RecoveryRun.Status.PARTIAL if result.warnings or result.stats.get("truncated") \
                 else RecoveryRun.Status.OK
             run.save()
             _bulk(RecoveredRecord, [

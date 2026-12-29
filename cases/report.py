@@ -6,6 +6,7 @@ hash and parse status.
 """
 from __future__ import annotations
 import io
+from xml.sax.saxutils import escape
 
 from django.utils import timezone
 from reportlab.lib import colors
@@ -97,7 +98,7 @@ def build_case_report_pdf(case) -> bytes:
     story = []
     story.append(Paragraph("Digital Forensics Browser Suite", sub_style))
     story.append(Paragraph(f"Case Report &mdash; {case.case_number}", title_style))
-    story.append(Paragraph(case.name, sub_style))
+    story.append(Paragraph(escape(case.name), sub_style))
     story.append(Spacer(1, 10 * mm))
 
     meta_rows = [
@@ -122,7 +123,7 @@ def build_case_report_pdf(case) -> bytes:
 
     if case.description:
         story.append(Paragraph("Description", h2))
-        story.append(Paragraph(case.description.replace("\n", "<br/>"), body))
+        story.append(Paragraph(escape(case.description).replace("\n", "<br/>"), body))
 
     story.append(Paragraph("Evidence &amp; Chain of Custody", h2))
     ev_header = ["#", "Filename", "Type", "SHA-256", "Size", "Status", "Uploaded"]
@@ -130,7 +131,7 @@ def build_case_report_pdf(case) -> bytes:
     for i, item in enumerate(case.evidence_items.all().order_by("uploaded_at"), start=1):
         ev_rows.append([
             str(i),
-            Paragraph(item.original_filename, body),
+            Paragraph(escape(item.original_filename), body),
             item.get_evidence_type_display(),
             Paragraph(item.sha256 or "-", ParagraphStyle("mono", parent=body, fontName="Courier", fontSize=6.5)),
             f"{item.size_bytes:,} B",

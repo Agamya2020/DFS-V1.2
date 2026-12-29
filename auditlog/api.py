@@ -1,3 +1,4 @@
+from core.permissions import visible_activity
 from django.db.models import Q
 from rest_framework import permissions
 from rest_framework.pagination import PageNumberPagination
@@ -30,7 +31,7 @@ class AuditLogListAPI(APIView):
         profile = request.user.profile
 
         qs = AuditLogEntry.objects.select_related("user", "case").filter(
-            Q(user__profile__org=org) | Q(case__organization=org)
+            visible_activity(request.user)
         )
 
         sees_org_wide = (profile.is_admin_role or profile.is_viewer_role) and has_feature(org, "feature_audit_log")

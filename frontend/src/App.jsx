@@ -17,6 +17,8 @@ import CaseForm from './pages/CaseForm'
 import CaseDetail from './pages/CaseDetail'
 import EvidenceUpload from './pages/EvidenceUpload'
 import ArtifactTable from './pages/ArtifactTable'
+import Workspace from './pages/Workspace'
+import BrowserRecovery from './pages/BrowserRecovery'
 import Recovery from './pages/Recovery'
 import AuditLog from './pages/AuditLog'
 import Profile from './pages/Profile'
@@ -137,6 +139,14 @@ export default function App() {
                   <EvidenceUpload />
                 </RequireAuth>
               }
+            />
+            <Route
+              path="/cases/:id/investigation"
+              element={<RequireAuth><Workspace /></RequireAuth>}
+            />
+            <Route
+              path="/cases/:id/browser-recovery"
+              element={<RequireAuth><BrowserRecovery /></RequireAuth>}
             />
             <Route
               path="/cases/:id/recovery"

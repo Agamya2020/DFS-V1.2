@@ -70,8 +70,8 @@ async function requestBase(base, path, { method = 'GET', body, isForm = false } 
  *     caller can show an explicit "Downloaded x.csv" message once this
  *     resolves.
  */
-async function downloadFile(url, fallbackFilename) {
-  const res = await fetch(url, { credentials: 'include' })
+async function downloadFile(url, fallbackFilename, options = {}) {
+  const res = await fetch(url, { credentials: 'include', ...options })
 
   if (!res.ok) {
     let data = null
@@ -208,6 +208,7 @@ function qs(params = {}) {
 }
 
 export const recoveryApi = {
+  browser: (id, body) => requestBase(RECOVERY_BASE, "/case/" + id + "/browser/", { method: "POST", body }),
   summary: (casePk) => requestBase(RECOVERY_BASE, `/case/${casePk}/summary/`),
   carve: (casePk, evidenceId) =>
     requestBase(RECOVERY_BASE, `/case/${casePk}/carve/`, {
@@ -258,3 +259,12 @@ export const dashboardApi = {
   recoveryOverview: () => requestBase(DASHBOARD_BASE, '/recovery-overview/'),
 }
 
+
+export const workApi = {
+  read: (id, filters = {}) => requestBase(CASES_BASE, '/' + id + '/workspace/?' + new URLSearchParams(filters)),
+  change: (id, body) => requestBase(CASES_BASE, '/' + id + '/workspace/', {method: 'POST', body}),
+  report: (id, data) => downloadFile(CASES_BASE + '/' + id + '/dossier/', 'investigation.pdf', {
+    method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken': getCookie('csrftoken')},
+    body: JSON.stringify(data),
+  }),
+}

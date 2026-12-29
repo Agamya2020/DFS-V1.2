@@ -115,14 +115,11 @@ per-user data directory instead of the project folder. See
 
 ### Who can upload evidence
 
-On **Pro and Enterprise**, every role in the organization -- administrator,
-forensic examiner, and read-only reviewer -- can add evidence to any case
-they can see, both by manual upload and via the automatic local scan.
-Editing or deleting a case, changing its status, and removing/reparsing
-evidence remain restricted to the case's editors (admins/owners, or the
-assigned examiner). The **Free** plan is view-only for every role.
-Set `DFS_EVIDENCE_UPLOAD_ALL_ROLES=False` to require edit rights for
-uploads instead (see `core/permissions.py::can_upload_evidence`).
+
+
+Paid-plan uploads normally require edit access. Viewers are read-only by default.
+An existing DFS_EVIDENCE_UPLOAD_ALL_ROLES=True setting opts into broader uploads.
+See [Investigation workspace](INVESTIGATION.md) for the new controls and limits.
 
 ## Enterprise / subscription features
 

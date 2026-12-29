@@ -54,10 +54,23 @@ def parse_evidence(evidence: EvidenceItem) -> int:
     etype = evidence.evidence_type
     work_dir = None
     try:
+        if evidence.stored_path and evidence.sha256:
+            from core.utils import sha256_of_file
+            if sha256_of_file(evidence.stored_path)[0] != evidence.sha256:
+                raise ParseError("Evidence hash mismatch. Re-parse blocked.")
+            for suffix, expected in evidence.companion_hashes.items():
+                if suffix not in ("-wal", "-journal") or sha256_of_file(evidence.stored_path + suffix)[0] != expected:
+                    raise ParseError("Companion hash mismatch. Re-parse blocked.")
         # Clear any previous parse (re-parse support)
+        evidence.parse_error = ""
         _clear_existing(evidence)
 
-        if etype == t.BROWSER_STATE:
+        if etype in ("capture", "netlog", "sample", "storage", "autofill", "search"):
+            from core.parsers.supplement import extra
+            safe_path = safe_copy_db(evidence.stored_path)
+            work_dir = safe_path.parent
+            count = extra(evidence, safe_path, etype)
+        elif etype == t.BROWSER_STATE:
             from recovery.services import RecoveryError, parse_state_evidence
             try:
                 count = parse_state_evidence(evidence)
@@ -84,6 +97,12 @@ def parse_evidence(evidence: EvidenceItem) -> int:
             if etype == t.CHROMIUM_HISTORY:
                 rows = p_chromium.parse_history(safe_path)
                 count = _bulk(HistoryEntry, [HistoryEntry(evidence=evidence, **_aware(row)) for row in rows])
+                from core.parsers.supplement import extra
+                if evidence.size_bytes <= 128 * 1024**2:
+                    try:
+                        count += extra(evidence, safe_path, "search")
+                    except (ValueError, sqlite3.Error, TypeError):
+                        evidence.parse_error = "Search term extraction unavailable. Import the query table separately."
                 # Chrome/Edge/Brave/Opera's History file also contains a
                 # `downloads` table -- surface it from the SAME upload
                 # instead of making the examiner upload the same file again
@@ -118,7 +137,6 @@ def parse_evidence(evidence: EvidenceItem) -> int:
 
         evidence.status = EvidenceItem.Status.PARSED
         evidence.row_count = count
-        evidence.parse_error = ""
         evidence.parsed_at = timezone.now()
         evidence.save(update_fields=["status", "row_count", "parse_error", "parsed_at"])
         return count

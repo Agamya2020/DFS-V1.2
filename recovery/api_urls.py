@@ -5,6 +5,7 @@ from . import api
 app_name = "recovery_api"
 
 urlpatterns = [
+    path("case/<int:case_pk>/browser/", api.BrowserScanAPI.as_view(), name="browser_scan"),
     path("case/<int:case_pk>/summary/", api.SummaryAPI.as_view(), name="summary"),
     path("case/<int:case_pk>/carve/", api.CarveAPI.as_view(), name="carve"),
     path("case/<int:case_pk>/deleted/", api.DeletedListAPI.as_view(), name="deleted"),
