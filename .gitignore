@@ -4,6 +4,7 @@
 .env.*
 *.sqlite3
 db.sqlite3
+.env.example
 
 # Browser recovery evidence and user data
 evidence_store/
